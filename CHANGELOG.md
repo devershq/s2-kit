@@ -10,6 +10,9 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 
 ### Added
 
+- `S2Totp`: TOTP (RFC 6238, HMAC-SHA1, 30 s, 6 digits) for two-factor authentication with authenticator apps — secret generation, code verification
+  (one step of drift either way; returns the matched step so callers can reject a reused code), the `otpauth://` URI, and a server-rendered QR code SVG
+  (the secret is never sent to an external QR service).
 - `s2.swipe.js` (`S2Swipe`): swipe sideways to the next/previous item — the element follows the finger, slides out past a
   threshold (or on a flick) and springs back otherwise; ignores vertical scrolls, screen-edge starts (system back gesture), inputs,
   horizontally scrollable areas, open dialogs and text selection. Optional arrow keys.

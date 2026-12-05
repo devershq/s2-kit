@@ -65,7 +65,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
   `S2UploadQueue` sends bulk and large uploads in the background with retries that resume
 - **📄 Pagination** — Ready-to-use `S2PaginationInfo`, `S2PaginationTag`, and `S2SearchVO` for list/search UIs, plus keyset pagination (`S2Keyset`) for infinite scroll
 - **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver`, `S2RestApiUtil` for Spring-based apps
-- **🔧 General Helpers** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
+- **🔧 General Helpers** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ Data Structures** — `S2LruMap` (LRU cache backed by `LinkedHashMap`)
 - **📑 PDF Post-processing** — `S2PdfUtil`: text, page number, image and QR stamps, watermarks, PDF and image merging, page count and page images (Apache PDFBox, optional)
 - **💬 Messages for Users** — failures a user may see carry a message key, shown in the request's language (English, Korean)
@@ -503,3 +503,14 @@ dependencies {
 ```
 
 [//]: # 'S2_DEPS_INFO_END'
+
+#### Two-factor authentication (`S2Totp`)
+
+TOTP (RFC 6238) codes that every authenticator app supports (HMAC-SHA1, 30 s, 6 digits). Create a secret, show the QR code, confirm the first code, then store the secret encrypted.
+
+```java
+String secret = S2Totp.newSecret();
+String svg = S2Totp.qrSvg(S2Totp.uri("My Service", "admin", secret), 200); // rendered on the server
+long step = S2Totp.verify(secret, typedCode, Instant.now().getEpochSecond()); // -1 = wrong
+// store `step` and reject codes whose step is not greater (replay protection)
+```

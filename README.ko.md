@@ -64,7 +64,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
   업로드를 백그라운드에서 보내고, 실패하면 멈춘 곳부터 이어서 다시 시도
 - **📄 페이징** — 목록/검색 UI를 위한 `S2PaginationInfo`, `S2PaginationTag`, `S2SearchVO`, 무한 스크롤용 키셋 페이지 처리(`S2Keyset`) 제공
 - **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`, `S2RestApiUtil`
-- **🔧 범용 헬퍼** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
+- **🔧 범용 헬퍼** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ 자료구조** — `S2LruMap` (`LinkedHashMap` 기반 LRU 캐시)
 - **📑 PDF 후처리** — `S2PdfUtil`: 텍스트·쪽 번호·이미지·QR 스탬프, 워터마크, PDF·이미지 병합, 쪽 수 조회와 쪽 이미지 변환 (Apache PDFBox, 선택)
 - **💬 사용자용 문구** — 사용자에게 보일 수 있는 실패는 메시지 키를 담아 요청 언어(영어·한국어)로 보여 줌
@@ -496,3 +496,14 @@ dependencies {
 ```
 
 [//]: # 'S2_DEPS_INFO_END'
+
+#### 2단계 인증 (`S2Totp`)
+
+모든 인증 앱이 지원하는 TOTP(RFC 6238, HMAC-SHA1·30초·6자리) 코드. 비밀값을 만들어 QR 을 보여 주고, 첫 코드를 확인한 뒤 비밀값을 암호화해 저장한다.
+
+```java
+String secret = S2Totp.newSecret();
+String svg = S2Totp.qrSvg(S2Totp.uri("내 서비스", "admin", secret), 200); // 서버에서 그림
+long step = S2Totp.verify(secret, typedCode, Instant.now().getEpochSecond()); // -1 이면 틀림
+// step 을 저장해 두고 그보다 크지 않은 칸의 코드는 거절(재사용 방지)
+```
