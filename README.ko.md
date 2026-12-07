@@ -216,6 +216,34 @@ S2Swipe.attach(document.querySelector('main'), {
 });
 ```
 
+#### 브라우저 파일을 1년 캐시 (`S2StaticResourcesConfiguration`, 지문 주소)
+
+Spring MVC 앱에서는 자동으로 켜진다(Spring Boot 자동 설정, 일반 Spring 은 `@Import`). s2-kit·s2-util 의 브라우저 파일을
+`/s2-kit/<지문>/js/s2.util.js` 처럼 **내용 지문이 들어간 주소**로도 내보내고 1년(`immutable`) 캐시한다. 지문은 앱이 시작할 때 파일 내용으로
+계산하므로 라이브러리를 올리거나 고쳐도 주소를 손으로 바꿀 일이 없다 — 내용이 같으면 같은 주소, 바뀌면 새 주소.
+
+- 예전 주소 `/s2-kit/js/...` 도 그대로 돈다(`no-cache` — 매번 바뀌었는지 묻는다).
+- 모르는 지문(옛 화면, 차례로 배포하는 중의 다른 서버)은 404 + `no-store` — 다른 내용을 지문 주소로 내주지 않는다.
+- 폴더에서 온 파일(로컬 소스 빌드)이나 Spring Boot DevTools(`spring.web.resources.chain.cache=false`)에서는 지문 주소도 `no-cache`.
+- 설정: `s2.kit.web.static.enabled`(기본 true), `s2.kit.web.static.libraries`(기본 `s2-kit,s2-util`), `s2.kit.web.static.immutable`(true/false, 기본 자동).
+
+쓰는 쪽은 처음 한 번만 맞추면 된다. 템플릿의 `@{/s2-kit/...}` 는 Spring 의 자원 주소 바꾸기가 지문 주소로 바꾼다
+(Spring Boot `spring.web.resources.chain.enabled=true`). JS 안에 쓴 주소는 바뀌지 않으므로 `<meta>` 로 받은 기준 주소로 만든다.
+**한 화면에서 예전 주소와 지문 주소를 섞으면 같은 모듈이 두 번 실행된다** — 모든 import 를 기준 주소로 바꾼다. 서비스 워커의 `importScripts` 는 예전 주소 그대로 둔다.
+
+```html
+<meta name="s2-kit" th:content="@{/s2-kit/js/s2.util.js}">   <!-- → /s2-kit/3f9a12c4d0/js/s2.util.js -->
+<link rel="modulepreload" th:href="@{/s2-kit/js/s2.swipe.js}">
+```
+
+```js
+const s2Url = (lib, path) => {
+  const meta = document.querySelector(`meta[name="${lib}"]`);
+  return new URL(`../${path}`, new URL(meta ? meta.content : `/${lib}/js/`, location.href)).href;
+};
+const { S2Util } = await import(s2Url('s2-kit', 'js/s2.util.js'));
+```
+
 #### 암호화·비밀번호 해시 (`S2EncryptionUtil`, `S2HashUtil`)
 
 ```java
@@ -487,6 +515,7 @@ dependencies {
     implementation 'com.google.code.findbugs:jsr305:3.0.2'
     implementation 'org.springframework:spring-context:6.2.19'
     implementation 'org.springframework:spring-web:6.2.19'
+    implementation 'org.springframework:spring-webmvc:6.2.19'
     implementation 'org.springframework.integration:spring-integration-sftp:6.5.10'
     implementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
     implementation 'jakarta.servlet.jsp:jakarta.servlet.jsp-api:4.0.0'

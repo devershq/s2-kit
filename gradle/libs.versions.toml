@@ -60,6 +60,8 @@ jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 spring5-context = { group = "org.springframework", name = "spring-context", version.ref = "spring-framework-5" }
 spring6-context = { group = "org.springframework", name = "spring-context", version.ref = "spring-framework-6" }
 spring6-web = { group = "org.springframework", name = "spring-web", version.ref = "spring-framework-6" }
+spring6-webmvc = { group = "org.springframework", name = "spring-webmvc", version.ref = "spring-framework-6" }
+spring6-test = { group = "org.springframework", name = "spring-test", version.ref = "spring-framework-6" }
 spring-integration-sftp = { group = "org.springframework.integration", name = "spring-integration-sftp", version.ref = "spring-integration" }
 
 # Servlet (Legacy vs Modern)

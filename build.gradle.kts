@@ -328,6 +328,7 @@ dependencies {
     compileOnly(libs.jsr305) // JSR-305 (@Nullable 등 Spring 애너테이션 메타데이터 인식 및 Javadoc When.MAYBE 경고 방지)
     compileOnly(libs.spring6.context) // Java 17 이상으로 개발하므로 Spring 6 및 Spring Boot 3 계열이 표준
     compileOnly(libs.spring6.web) // Java 17 이상으로 개발하므로 Spring 6 및 Spring Boot 3 계열이 표준
+    compileOnly(libs.spring6.webmvc) // S2StaticResourcesConfiguration(지문 주소로 정적 파일 내보내기) — Spring MVC 앱에서만 등록됨
     compileOnly(libs.spring.integration.sftp)
     compileOnly(libs.jakarta.servlet.api) // Java 17 이상으로 개발하므로 jakarta 가 표준
     compileOnly(libs.jakarta.servlet.jsp) // Java 17 이상으로 개발하므로 jakarta 가 표준
@@ -351,6 +352,8 @@ dependencies {
     testImplementation(libs.jakarta.servlet.jsp)
     testImplementation(libs.spring6.context) // S2AnnotationResolver, S2RestApiUtil 시험
     testImplementation(libs.spring6.web)
+    testImplementation(libs.spring6.webmvc) // S2StaticResourcesConfiguration 시험
+    testImplementation(libs.spring6.test) // MockMvc
     testImplementation(libs.spring.integration.sftp) // SFTP 통합 시험 (SpringSftpConfig)
     testImplementation(libs.sshd.sftp) // SFTP 통합 시험용 내장 SSH 서버 (Apache MINA SSHD)
     testImplementation(libs.pdfbox) // S2PdfUtil 시험

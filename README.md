@@ -217,6 +217,35 @@ S2Swipe.attach(document.querySelector('main'), {
 });
 ```
 
+#### Cache browser files for a year (`S2StaticResourcesConfiguration`, fingerprinted paths)
+
+Enabled automatically in Spring MVC applications (Spring Boot auto-configuration; plain Spring uses `@Import`). The browser files of s2-kit and
+s2-util are also served under a **content-fingerprinted path** such as `/s2-kit/<fingerprint>/js/s2.util.js` and cached for a year (`immutable`).
+The fingerprint is computed from the file contents when the application starts, so upgrading or patching the library never requires editing paths —
+same content, same path; changed content, new path.
+
+- The old path `/s2-kit/js/...` keeps working (`no-cache`: revalidated every time).
+- An unknown fingerprint (an old page, another server during a rolling deploy) gets 404 with `no-store`; different content is never served under a fingerprint.
+- Files from a directory (a local source build) or Spring Boot DevTools (`spring.web.resources.chain.cache=false`) are served with `no-cache` even under the fingerprint.
+- Properties: `s2.kit.web.static.enabled` (default true), `s2.kit.web.static.libraries` (default `s2-kit,s2-util`), `s2.kit.web.static.immutable` (true/false, default automatic).
+
+Consumers switch once. Template URLs `@{/s2-kit/...}` are rewritten to the fingerprinted path by Spring's resource URL encoding
+(Spring Boot `spring.web.resources.chain.enabled=true`). URLs written inside JS are not rewritten, so build them from a base path passed in a `<meta>` tag.
+**Mixing the old and the fingerprinted path on one page loads a module twice** — switch every import to the base path. Keep the old path for a service worker's `importScripts`.
+
+```html
+<meta name="s2-kit" th:content="@{/s2-kit/js/s2.util.js}">   <!-- → /s2-kit/3f9a12c4d0/js/s2.util.js -->
+<link rel="modulepreload" th:href="@{/s2-kit/js/s2.swipe.js}">
+```
+
+```js
+const s2Url = (lib, path) => {
+  const meta = document.querySelector(`meta[name="${lib}"]`);
+  return new URL(`../${path}`, new URL(meta ? meta.content : `/${lib}/js/`, location.href)).href;
+};
+const { S2Util } = await import(s2Url('s2-kit', 'js/s2.util.js'));
+```
+
 #### Encryption and password hashing (`S2EncryptionUtil`, `S2HashUtil`)
 
 ```java
@@ -494,6 +523,7 @@ dependencies {
     implementation 'com.google.code.findbugs:jsr305:3.0.2'
     implementation 'org.springframework:spring-context:6.2.19'
     implementation 'org.springframework:spring-web:6.2.19'
+    implementation 'org.springframework:spring-webmvc:6.2.19'
     implementation 'org.springframework.integration:spring-integration-sftp:6.5.10'
     implementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
     implementation 'jakarta.servlet.jsp:jakarta.servlet.jsp-api:4.0.0'

@@ -10,6 +10,9 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 
 ### Added
 
+- `S2StaticResourcesConfiguration` + `S2StaticResources`: in Spring MVC applications, serves the s2-kit and s2-util browser files under a content-fingerprinted path (`/s2-kit/<fingerprint>/…`) cached for a year (`immutable`) —
+  the fingerprint is computed from the file contents at startup (no manual path changes), the old path stays with `no-cache`, an unknown fingerprint gets 404 with `no-store`, and local source builds or DevTools get `no-cache`.
+  Spring Boot auto-configuration (`AutoConfiguration.imports`); `s2.kit.web.static.*` disables or tunes it. JS imports use a base path passed in a `<meta>` tag (README).
 - `S2Totp`: TOTP (RFC 6238, HMAC-SHA1, 30 s, 6 digits) for two-factor authentication with authenticator apps — secret generation, code verification
   (one step of drift either way; returns the matched step so callers can reject a reused code), the `otpauth://` URI, and a server-rendered QR code SVG
   (the secret is never sent to an external QR service).

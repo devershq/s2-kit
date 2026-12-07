@@ -10,6 +10,9 @@
 
 ### 추가
 
+- `S2StaticResourcesConfiguration` + `S2StaticResources`: Spring MVC 앱에서 s2-kit·s2-util 브라우저 파일을 내용 지문이 들어간 주소(`/s2-kit/<지문>/…`)로도 내보내고 1년(`immutable`) 캐시 —
+  지문은 앱 시작 때 파일 내용으로 계산(주소를 손으로 바꿀 일 없음), 예전 주소는 `no-cache` 로 그대로, 모르는 지문은 404 + `no-store`, 로컬 소스 빌드·DevTools 는 `no-cache`.
+  Spring Boot 자동 설정(`AutoConfiguration.imports`), `s2.kit.web.static.*` 로 끄거나 정함. JS 는 `<meta>` 로 받은 기준 주소로 import(README).
 - `S2Totp`: 인증 앱(구글 OTP 등)으로 하는 2단계 인증용 TOTP(RFC 6238, HMAC-SHA1·30초·6자리) — 비밀값 만들기, 코드 확인(앞뒤 한 칸, 맞은 시간 칸을 돌려줘 같은 코드 재사용을 막을 수 있음),
   `otpauth://` 등록 주소, 서버에서 만드는 QR 그림(SVG — 비밀값을 바깥 QR 서비스로 보내지 않음).
 - `s2.swipe.js`(`S2Swipe`): 옆으로 밀어 다음·이전 항목으로 — 요소가 손가락을 따라오다 문턱을 넘거나 빠르게 튕기면 밀려 나가고, 아니면 제자리로.
