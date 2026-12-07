@@ -218,18 +218,52 @@ S2Swipe.attach(document.querySelector('main'), {
 
 #### 브라우저 파일을 1년 캐시 (`S2StaticResourcesConfiguration`, 지문 주소)
 
-Spring MVC 앱에서는 자동으로 켜진다(Spring Boot 자동 설정, 일반 Spring 은 `@Import`). s2-kit·s2-util 의 브라우저 파일을
-`/s2-kit/<지문>/js/s2.util.js` 처럼 **내용 지문이 들어간 주소**로도 내보내고 1년(`immutable`) 캐시한다. 지문은 앱이 시작할 때 파일 내용으로
-계산하므로 라이브러리를 올리거나 고쳐도 주소를 손으로 바꿀 일이 없다 — 내용이 같으면 같은 주소, 바뀌면 새 주소.
+s2-kit·s2-util 의 브라우저 파일을 `/s2-kit/<지문>/js/s2.util.js` 처럼 **내용 지문이 들어간 주소**로도 내보내고 1년(`immutable`) 캐시한다.
+지문은 앱이 시작할 때 파일 내용으로 계산하므로 라이브러리를 올리거나 고쳐도 주소를 손으로 바꿀 일이 없다 — 내용이 같으면 같은 주소, 바뀌면 새 주소.
 
 - 예전 주소 `/s2-kit/js/...` 도 그대로 돈다(`no-cache` — 매번 바뀌었는지 묻는다).
 - 모르는 지문(옛 화면, 차례로 배포하는 중의 다른 서버)은 404 + `no-store` — 다른 내용을 지문 주소로 내주지 않는다.
 - 폴더에서 온 파일(로컬 소스 빌드)이나 Spring Boot DevTools(`spring.web.resources.chain.cache=false`)에서는 지문 주소도 `no-cache`.
 - 설정: `s2.kit.web.static.enabled`(기본 true), `s2.kit.web.static.libraries`(기본 `s2-kit,s2-util`), `s2.kit.web.static.immutable`(true/false, 기본 자동).
+- **한 화면에서 예전 주소와 지문 주소를 섞으면 같은 모듈이 두 번 실행된다** — 바꿀 때는 그 화면의 import 를 모두 바꾼다. 서비스 워커의 `importScripts` 는 예전 주소 그대로 둔다(주소가 바뀌면 다른 워커가 됨).
 
-쓰는 쪽은 처음 한 번만 맞추면 된다. 템플릿의 `@{/s2-kit/...}` 는 Spring 의 자원 주소 바꾸기가 지문 주소로 바꾼다
-(Spring Boot `spring.web.resources.chain.enabled=true`). JS 안에 쓴 주소는 바뀌지 않으므로 `<meta>` 로 받은 기준 주소로 만든다.
-**한 화면에서 예전 주소와 지문 주소를 섞으면 같은 모듈이 두 번 실행된다** — 모든 import 를 기준 주소로 바꾼다. 서비스 워커의 `importScripts` 는 예전 주소 그대로 둔다.
+**적용 방법**
+
+1. **Spring Boot + Spring MVC** — 의존성만 있으면 자동으로 켜진다. 템플릿 주소를 지문 주소로 바꾸는 필터(`ResourceUrlEncodingFilter`)는
+   Boot 가 아래 설정이 있을 때 등록한다.
+
+   ```yaml
+   spring.web.resources.chain.enabled: true
+   ```
+
+2. **Spring MVC (Boot 없이)** — 설정을 가져오고 필터를 직접 등록한다. 주소는 `response.encodeURL` 을 거칠 때 바뀐다
+   (Thymeleaf `@{...}`, JSP `<c:url>`·`<spring:url>`).
+
+   ```java
+   @Configuration
+   @EnableWebMvc
+   @Import(S2StaticResourcesConfiguration.class)
+   class WebConfig { }
+   // web.xml 이나 WebApplicationInitializer 에서 모든 주소(/*)에
+   // org.springframework.web.servlet.resource.ResourceUrlEncodingFilter 를 등록한다
+   ```
+
+3. **Spring 없이** — 바뀌는 것이 없다. 예전처럼 `/s2-kit/js/...` 를 쓴다(서블릿 3.0 이상 컨테이너는 `WEB-INF/lib` 의 jar 안 `META-INF/resources` 를 그대로 내보냄).
+   캐시 헤더는 컨테이너가 정한다(Tomcat 기본은 `Cache-Control` 없음 — 브라우저가 잠시 스스로 캐시할 수 있다). 배포 뒤 옛 파일이 남지 않게 하려면:
+
+   ```java
+   @WebFilter("/s2-kit/*")
+   public class S2KitNoCacheFilter implements Filter {
+       @Override
+       public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {
+           ((HttpServletResponse) res).setHeader("Cache-Control", "no-cache");
+           chain.doFilter(req, res);
+       }
+   }
+   ```
+
+1·2 에서 화면은 기준 주소를 `<meta>` 로 넘기고, JS 는 그 값으로 모듈 주소를 만든다(JS 안에 쓴 주소는 필터가 바꾸지 못한다).
+`<meta>` 가 없으면 예전 주소로 돌아가므로 3 에서도 같은 코드를 쓸 수 있다.
 
 ```html
 <meta name="s2-kit" th:content="@{/s2-kit/js/s2.util.js}">   <!-- → /s2-kit/3f9a12c4d0/js/s2.util.js -->

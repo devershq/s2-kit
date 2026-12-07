@@ -219,8 +219,7 @@ S2Swipe.attach(document.querySelector('main'), {
 
 #### Cache browser files for a year (`S2StaticResourcesConfiguration`, fingerprinted paths)
 
-Enabled automatically in Spring MVC applications (Spring Boot auto-configuration; plain Spring uses `@Import`). The browser files of s2-kit and
-s2-util are also served under a **content-fingerprinted path** such as `/s2-kit/<fingerprint>/js/s2.util.js` and cached for a year (`immutable`).
+The browser files of s2-kit and s2-util are also served under a **content-fingerprinted path** such as `/s2-kit/<fingerprint>/js/s2.util.js` and cached for a year (`immutable`).
 The fingerprint is computed from the file contents when the application starts, so upgrading or patching the library never requires editing paths —
 same content, same path; changed content, new path.
 
@@ -228,10 +227,45 @@ same content, same path; changed content, new path.
 - An unknown fingerprint (an old page, another server during a rolling deploy) gets 404 with `no-store`; different content is never served under a fingerprint.
 - Files from a directory (a local source build) or Spring Boot DevTools (`spring.web.resources.chain.cache=false`) are served with `no-cache` even under the fingerprint.
 - Properties: `s2.kit.web.static.enabled` (default true), `s2.kit.web.static.libraries` (default `s2-kit,s2-util`), `s2.kit.web.static.immutable` (true/false, default automatic).
+- **Mixing the old and the fingerprinted path on one page loads a module twice** — when switching, switch every import on the page. Keep the old path for a service worker's `importScripts` (a new URL means a different worker).
 
-Consumers switch once. Template URLs `@{/s2-kit/...}` are rewritten to the fingerprinted path by Spring's resource URL encoding
-(Spring Boot `spring.web.resources.chain.enabled=true`). URLs written inside JS are not rewritten, so build them from a base path passed in a `<meta>` tag.
-**Mixing the old and the fingerprinted path on one page loads a module twice** — switch every import to the base path. Keep the old path for a service worker's `importScripts`.
+**How to apply**
+
+1. **Spring Boot + Spring MVC** — enabled automatically when the dependency is present. The filter that rewrites template URLs (`ResourceUrlEncodingFilter`)
+   is registered by Boot with this setting:
+
+   ```yaml
+   spring.web.resources.chain.enabled: true
+   ```
+
+2. **Spring MVC (without Boot)** — import the configuration and register the filter yourself. URLs are rewritten when they pass through `response.encodeURL`
+   (Thymeleaf `@{...}`, JSP `<c:url>` / `<spring:url>`).
+
+   ```java
+   @Configuration
+   @EnableWebMvc
+   @Import(S2StaticResourcesConfiguration.class)
+   class WebConfig { }
+   // In web.xml or a WebApplicationInitializer, map
+   // org.springframework.web.servlet.resource.ResourceUrlEncodingFilter to all URLs (/*)
+   ```
+
+3. **Without Spring** — nothing changes. Keep using `/s2-kit/js/...` (Servlet 3.0+ containers serve `META-INF/resources` inside jars in `WEB-INF/lib`).
+   Cache headers are up to the container (Tomcat sends no `Cache-Control` by default, so browsers may cache heuristically for a while). To avoid stale files after a deploy:
+
+   ```java
+   @WebFilter("/s2-kit/*")
+   public class S2KitNoCacheFilter implements Filter {
+       @Override
+       public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {
+           ((HttpServletResponse) res).setHeader("Cache-Control", "no-cache");
+           chain.doFilter(req, res);
+       }
+   }
+   ```
+
+In cases 1 and 2 the page passes the base path in a `<meta>` tag and JS builds module URLs from it (URLs written inside JS are not rewritten by the filter).
+Without the `<meta>` tag it falls back to the old path, so the same code also works in case 3.
 
 ```html
 <meta name="s2-kit" th:content="@{/s2-kit/js/s2.util.js}">   <!-- → /s2-kit/3f9a12c4d0/js/s2.util.js -->

@@ -20,7 +20,12 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.resource.ResourceUrlEncodingFilter;
 import org.springframework.web.servlet.resource.ResourceUrlProvider;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
 
 /** 지문 주소로 s2-kit 브라우저 파일 내보내기(S2StaticResources·S2StaticResourcesConfiguration) */
@@ -96,6 +101,40 @@ class S2StaticResourcesTest {
         try (AnnotationConfigWebApplicationContext ctx = context(new MockEnvironment().withProperty("spring.web.resources.chain.cache", "false"))) {
             MockMvc mvc = MockMvcBuilders.webAppContextSetup(ctx).build();
             assertEquals("no-cache", cacheControl(mvc, ctx.getBean(S2StaticResources.class).base("s2-kit") + "js/s2.util.js", 200));
+        }
+    }
+
+    /** 화면 대신 — 템플릿·JSP 가 하듯 response.encodeURL 로 주소를 만든다 */
+    @RestController
+    static class Page {
+        @GetMapping("/page")
+        String page(HttpServletResponse response) {
+            return response.encodeURL("/s2-kit/js/s2.util.js") + " " + response.encodeURL("/s2-util/js/no-such.js");
+        }
+    }
+
+    @Configuration
+    @EnableWebMvc
+    @Import({ S2StaticResourcesConfiguration.class, Page.class })
+    static class PlainSpringApp {
+    }
+
+    @Test
+    void Boot_없는_Spring_MVC_도_Import_와_ResourceUrlEncodingFilter_로_주소가_지문_주소로_바뀐다() throws Exception {
+        AnnotationConfigWebApplicationContext ctx = new AnnotationConfigWebApplicationContext();
+        ctx.setEnvironment(new MockEnvironment());
+        ctx.setServletContext(new MockServletContext());
+        ctx.register(PlainSpringApp.class);
+        ctx.refresh();
+        try (ctx) {
+            String base = ctx.getBean(S2StaticResources.class).base("s2-kit");
+            MockMvc mvc = MockMvcBuilders.webAppContextSetup(ctx).addFilters(new ResourceUrlEncodingFilter()).build();
+            String body = mvc.perform(MockMvcRequestBuilders.get("/page")).andReturn().getResponse().getContentAsString();
+            assertEquals(base + "js/s2.util.js /s2-util/js/no-such.js", body); // 없는 파일은 그대로
+            // 필터가 없으면 바뀌지 않는다(Boot 는 spring.web.resources.chain.enabled=true 일 때 이 필터를 등록)
+            MockMvc plain = MockMvcBuilders.webAppContextSetup(ctx).build();
+            assertEquals("/s2-kit/js/s2.util.js /s2-util/js/no-such.js",
+                    plain.perform(MockMvcRequestBuilders.get("/page")).andReturn().getResponse().getContentAsString());
         }
     }
 
