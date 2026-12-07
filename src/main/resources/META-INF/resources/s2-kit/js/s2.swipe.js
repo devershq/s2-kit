@@ -26,14 +26,17 @@
  * <p>
  * A swipe is not started when: it begins near the left/right screen edge (the system back gesture on iPhone and Android), the
  * movement is not clearly horizontal, a dialog is open, the touch starts inside an input, an {@code ignore} element or a horizontally
- * scrollable area (carousels), or text is selected. Optional arrow keys do the same. Uses touch events only — mouse users get buttons.
+ * scrollable area (carousels), or text is selected. Optional arrow keys do the same. Optional {@code wheel} takes a horizontal
+ * two-finger trackpad swipe (horizontal wheel) anywhere on the page and blocks the browser's back/forward swipe meanwhile; mouse
+ * drags are not taken (they select text), so plain-wheel mouse users need keys or buttons.
  * <p><b>[한국어 설명]</b></p>
  * 세로 스크롤은 그대로 두고 옆으로 밀어 다음·이전 항목(페이지)으로 가는 손짓. 요소가 손가락을 따라 움직이다가 문턱을 넘으면 밀려 나가며
  * {@code onSwipe} 를 부르고, 넘지 않으면 제자리로 돌아온다. 그 방향에 갈 곳이 없으면({@code canSwipe} 가 false) 조금만 밀렸다 돌아온다.
  * <p>
  * 다음 경우에는 시작하지 않는다: 화면 왼쪽·오른쪽 가장자리에서 시작(아이폰·안드로이드의 뒤로 가기 손짓), 가로 움직임이 확실하지 않음, 열린 대화상자,
  * 입력칸·{@code ignore} 요소·옆으로 스크롤되는 영역(카드 넘기기) 안에서 시작, 글자를 고르는 중. 화살표 키도 같이 쓸 수 있다.
- * 터치 이벤트만 쓴다 — 마우스는 버튼으로.
+ * {@code wheel} 을 켜면 페이지 어디서든 트랙패드 두 손가락 가로 밀기(가로 휠)도 받고, 그동안 브라우저의 앞·뒤 이동 손짓은 막는다.
+ * 마우스 끌기는 받지 않는다(글자 고르기와 겹침) — 가로 휠이 없는 마우스는 키나 버튼으로.
  *
  * @example
  * <script type="module">
@@ -41,7 +44,8 @@
  *     const swipe = S2Swipe.attach(document.querySelector('main'), {
  *         canSwipe: (dir) => Boolean(dir === 'next' ? nextUrl : prevUrl),
  *         onSwipe: (dir) => { location.href = dir === 'next' ? nextUrl : prevUrl; },
- *         keys: true
+ *         keys: true,
+ *         wheel: true
  *     });
  *     // swipe.destroy();
  * </script>
@@ -64,6 +68,12 @@ const DEFAULTS = {
   ignore: 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [data-s2-swipe-ignore]',
   /** 화살표 키(←·→)로도 넘김 */
   keys: false,
+  /** 트랙패드 두 손가락 가로 밀기(가로 휠)도 받음 */
+  wheel: false,
+  /** 가로 휠로 이만큼(px) 밀면 넘어감 */
+  wheelDistance: 150,
+  /** 휠 입력이 이만큼(ms) 끊기면 한 번의 밀기가 끝난 것으로 봄(관성 스크롤 포함) */
+  wheelIdle: 160,
   /** 밀려 나가는 효과 시간(ms) */
   duration: 180
 };
@@ -135,7 +145,21 @@ const commits = (dx, velocity, width, options = {}) => {
   return ax >= width * threshold || (velocity >= flickVelocity && ax >= flickDistance);
 };
 
-/** 시작 지점과 요소 사이에 옆으로 스크롤되는 영역이 있는지 */
+/**
+ * Horizontal / vertical distance of a wheel event in px, signed like a finger movement (two fingers moving left → negative x).
+ * <p><b>[한국어 설명]</b></p>
+ * 휠 이벤트의 가로·세로 거리(px). 손가락 이동과 같은 부호(두 손가락을 왼쪽으로 → x 음수). 줄·페이지 단위도 px 로 바꾼다.
+ *
+ * @param {{deltaX: number, deltaY: number, deltaMode?: number}} event
+ * @param {number} [pageWidth] 페이지 단위(deltaMode 2)일 때 한 쪽의 폭
+ * @returns {{dx: number, dy: number}}
+ */
+const wheelDelta = (event, pageWidth = 800) => {
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? pageWidth : 1;
+  return { dx: -event.deltaX * unit, dy: -event.deltaY * unit };
+};
+
+/** 시작 지점과 요소 사이에 옆으로 스크롤되는 영역이 있는지(root 가 null 이면 문서 끝까지) */
 const insideHorizontalScroller = (target, root) => {
   for (let node = target; node && node !== root && node.nodeType === 1; node = node.parentElement) {
     if (node.scrollWidth > node.clientWidth + 1) {
@@ -170,6 +194,8 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * @param {number} [options.threshold] 넘어가는 비율(기본 0.25)
  * @param {string} [options.ignore] 이 선택자 안에서 시작하면 무시
  * @param {boolean} [options.keys] 화살표 키도 받음(기본 false)
+ * @param {boolean} [options.wheel] 트랙패드 가로 밀기(가로 휠)도 받음 — 페이지 전체에서(기본 false)
+ * @param {number} [options.wheelDistance] 가로 휠로 넘어가는 거리(px, 기본 150)
  * @returns {{destroy: () => void}}
  */
 const attach = (element, options) => {
@@ -284,6 +310,54 @@ const attach = (element, options) => {
     }
   };
 
+  // 트랙패드 가로 밀기 — 휠 입력이 wheelIdle 동안 끊길 때까지를 한 번의 밀기로 본다(관성으로 이어지는 입력 포함).
+  // 처음 움직임으로 축을 정하고(세로면 그 밀기는 끝까지 손대지 않음), 가로면 요소가 따라오다 wheelDistance 를 넘으면 넘어간다.
+  let wheel = null;
+  const endWheel = () => {
+    const w = wheel;
+    wheel = null;
+    if (w && w.axis === 'x' && !w.done) {
+      reset(true);
+    }
+  };
+  const onWheel = (event) => {
+    if (event.ctrlKey) {
+      return; // 트랙패드 오므리기(확대)
+    }
+    if (!wheel) {
+      const target = event.target;
+      const skip = busy || (target && target.closest && target.closest(o.ignore)) || hasOpenDialog() || insideHorizontalScroller(target, null);
+      wheel = { axis: skip ? 'y' : null, dx: 0, dy: 0, done: false, timer: 0 };
+    }
+    clearTimeout(wheel.timer);
+    wheel.timer = setTimeout(endWheel, o.wheelIdle);
+    if (wheel.axis === 'y') {
+      return;
+    }
+    if (wheel.done) {
+      event.preventDefault(); // 넘긴 뒤 남은 관성 — 브라우저 앞·뒤 이동으로 번지지 않게
+      return;
+    }
+    const delta = wheelDelta(event, window.innerWidth);
+    wheel.dx += delta.dx;
+    wheel.dy += delta.dy;
+    if (wheel.axis === null) {
+      wheel.axis = axis(wheel.dx, wheel.dy, o);
+      if (wheel.axis !== 'x') {
+        return;
+      }
+      element.style.transition = '';
+    }
+    event.preventDefault();
+    const dir = direction(wheel.dx);
+    if (can(dir) && Math.abs(wheel.dx) >= o.wheelDistance) {
+      wheel.done = true;
+      go(dir);
+      return;
+    }
+    element.style.transform = `translate3d(${offset(wheel.dx, can(dir))}px, 0, 0)`;
+  };
+
   // 뒤로 가기로 돌아온 화면(bfcache)이 밀려 나간 채로 남지 않게
   const onShow = () => { busy = false; reset(false); };
 
@@ -295,6 +369,9 @@ const attach = (element, options) => {
   if (o.keys) {
     document.addEventListener('keydown', onKey);
   }
+  if (o.wheel) {
+    document.addEventListener('wheel', onWheel, { passive: false });
+  }
   return {
     /** 손짓을 떼어 낸다 */
     destroy() {
@@ -304,6 +381,11 @@ const attach = (element, options) => {
       element.removeEventListener('touchcancel', onEnd);
       window.removeEventListener('pageshow', onShow);
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('wheel', onWheel);
+      if (wheel) {
+        clearTimeout(wheel.timer);
+        wheel = null;
+      }
       reset(false);
     },
     /** 코드로 넘김(버튼 등) — 같은 효과로 */
@@ -311,4 +393,4 @@ const attach = (element, options) => {
   };
 };
 
-export const S2Swipe = Object.freeze({ attach, axis, direction, offset, commits });
+export const S2Swipe = Object.freeze({ attach, axis, direction, offset, commits, wheelDelta });

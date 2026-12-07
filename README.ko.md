@@ -203,14 +203,16 @@ S2KeysetPage<Board> page = S2KeysetPage.of(rows, size, b -> keyset.cursor(b.regD
 #### 옆으로 밀어 다음·이전 항목 (`s2.swipe.js`)
 
 요소가 손가락을 따라 움직이다 문턱을 넘으면 밀려 나간다. 세로 스크롤은 그대로. 화면 가장자리(시스템 뒤로 가기 손짓)·입력칸·카드 넘기기 영역에서
-시작하거나 대화상자가 열려 있으면 받지 않는다. ES2020, 터치만 — 마우스용 버튼은 따로 둔다.
+시작하거나 대화상자가 열려 있으면 받지 않는다. ES2020. `wheel: true` 면 트랙패드 두 손가락
+가로 밀기도 받는다(그동안 브라우저 앞·뒤 이동 손짓은 막음). 마우스 끌기는 받지 않는다(글자 고르기) — 가로 휠이 없는 마우스는 키·버튼으로.
 
 ```js
 import { S2Swipe } from '/s2-kit/js/s2.swipe.js';
 S2Swipe.attach(document.querySelector('main'), {
   canSwipe: (dir) => Boolean(dir === 'next' ? nextUrl : prevUrl), // 갈 곳이 없으면 조금 밀렸다 돌아옴
   onSwipe: (dir) => { location.href = dir === 'next' ? nextUrl : prevUrl; },
-  keys: true                                                       // ← → 도
+  keys: true,                                                      // ← → 도
+  wheel: true                                                      // 트랙패드 가로 밀기
 });
 ```
 

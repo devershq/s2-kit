@@ -204,14 +204,16 @@ S2KeysetPage<Board> page = S2KeysetPage.of(rows, size, b -> keyset.cursor(b.regD
 #### Swipe to the next / previous item (`s2.swipe.js`)
 
 The element follows the finger and slides out past a threshold; vertical scrolling is left alone. Swipes starting at the screen
-edge (system back gesture), in inputs, carousels or while a dialog is open are ignored. ES2020, touch only — keep buttons for mouse.
+edge (system back gesture), in inputs, carousels or while a dialog is open are ignored. ES2020. `wheel: true` also takes a horizontal two-finger
+trackpad swipe (and blocks the browser's back/forward swipe meanwhile); mouse drags are not taken (text selection) — keep keys or buttons for a plain wheel.
 
 ```js
 import { S2Swipe } from '/s2-kit/js/s2.swipe.js';
 S2Swipe.attach(document.querySelector('main'), {
   canSwipe: (dir) => Boolean(dir === 'next' ? nextUrl : prevUrl), // nothing there: pulls a little and returns
   onSwipe: (dir) => { location.href = dir === 'next' ? nextUrl : prevUrl; },
-  keys: true                                                       // ← → too
+  keys: true,                                                      // ← → too
+  wheel: true                                                      // trackpad horizontal swipe
 });
 ```
 

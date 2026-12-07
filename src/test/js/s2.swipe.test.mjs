@@ -120,3 +120,41 @@ test('arrow keys when enabled, not with modifiers or inside inputs', () => {
   swipe.destroy();
   assert.equal(docHandlers.keydown, undefined);
 });
+
+test('wheelDelta turns lines and pages into px with finger signs', () => {
+  assert.deepEqual(S2Swipe.wheelDelta({ deltaX: 30, deltaY: -10 }), { dx: -30, dy: 10 });
+  assert.deepEqual(S2Swipe.wheelDelta({ deltaX: 2, deltaY: 0, deltaMode: 1 }), { dx: -32, dy: -0 });
+  assert.deepEqual(S2Swipe.wheelDelta({ deltaX: -1, deltaY: 0, deltaMode: 2 }, 500), { dx: 500, dy: -0 });
+});
+
+test('trackpad horizontal swipe when enabled — once per gesture, not vertical, pinch or blocked ways', async () => {
+  const el = fakeElement();
+  const seen = [];
+  const swipe = S2Swipe.attach(el, { onSwipe: (d) => seen.push(d), canSwipe: (d) => d === 'next', wheel: true, wheelIdle: 20 });
+  const target = { closest: () => null, nodeType: 1, parentElement: null, scrollWidth: 0, clientWidth: 0 };
+  const wheel = (deltaX, deltaY, extra = {}) => {
+    const event = Object.assign({ deltaX, deltaY, target, preventDefault() { this.prevented = true; } }, extra);
+    docHandlers.wheel(event);
+    return event;
+  };
+  const idle = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  wheel(2, 30); wheel(60, 40); wheel(200, 0);      // 세로로 시작 — 그 밀기는 끝까지 무시
+  await idle();
+  wheel(100, 0, { ctrlKey: true });                 // 오므리기(확대)
+  await idle();
+  const first = wheel(40, 2);                       // 가로로 판정 — 브라우저 앞·뒤 이동을 막는다
+  assert.equal(first.prevented, true);
+  wheel(80, 0);
+  assert.notEqual(el.style.transform, '');          // 요소가 따라온다
+  wheel(80, 0);                                     // 150px 넘음 — 다음
+  assert.equal(wheel(80, 0).prevented, true);       // 남은 관성은 막기만 하고 두 번 넘기지 않는다
+  assert.deepEqual(seen, ['next']);
+  await idle();
+  wheel(-100, 0); wheel(-100, 0);                   // 이전은 막힘 — 조금 밀렸다 제자리로
+  await idle();
+  assert.deepEqual(seen, ['next']);
+  assert.equal(el.style.transform, '');
+  swipe.destroy();
+  assert.equal(docHandlers.wheel, undefined);
+});
