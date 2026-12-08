@@ -28,6 +28,7 @@ import org.apache.sshd.server.keyprovider.SimpleGeneratorHostKeyProvider;
 import org.apache.sshd.sftp.server.SftpSubsystemFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -111,6 +112,15 @@ class SftpIntegrationTest {
         // Same host, different key: what a man-in-the-middle presents | 같은 호스트, 다른 키 (중간자가 제시하는 키)
         KeyPair other = KeyPairGenerator.getInstance(hostKey.getAlgorithm()).generateKeyPair();
         wrongKnownHosts = Files.writeString(temp.resolve("known_hosts_wrong"), knownHostsLine(other.getPublic()) + "\n");
+    }
+
+    /**
+     * Waits until the previous test's connections are closed on the server, so a test's baseline count is not off by a
+     * connection still closing | 앞 시험의 연결이 서버에서 다 닫힐 때까지 기다려, 닫히는 중인 연결 때문에 시험의 기준 연결 수가 어긋나지 않게 함
+     */
+    @BeforeEach
+    void awaitPreviousConnectionsClosed() throws InterruptedException {
+        awaitConnectionsAtMost(0);
     }
 
     @AfterAll
