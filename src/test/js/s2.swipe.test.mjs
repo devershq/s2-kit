@@ -195,3 +195,18 @@ test('after a swipe the element stays out while the next page loads, and comes b
     reduced = true;
   }
 });
+
+test('immediate calls onSwipe as the slide starts, not after it', () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    const seen = [];
+    const swipe = S2Swipe.attach(el, { onSwipe: (d) => seen.push(d), duration: 50, immediate: true });
+    drag(el, [300, 200], [100, 210]);
+    assert.deepEqual(seen, ['next']);                  // 효과(50ms)를 기다리지 않음
+    assert.equal(el.attrs['data-s2-swiping'], 'next');
+    swipe.destroy();
+  } finally {
+    reduced = true;
+  }
+});

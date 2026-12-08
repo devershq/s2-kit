@@ -83,6 +83,8 @@ const DEFAULTS = {
   wheelIdle: 160,
   /** 밀려 나가는 효과 시간(ms) */
   duration: 180,
+  /** 밀려 나가는 효과를 기다리지 않고 곧바로 onSwipe — 페이지 이동이면 효과가 도는 동안 다음 페이지를 받는다(효과 시간만큼 빨라짐) */
+  immediate: false,
   /** 넘긴 뒤 이 시간(ms)이 지나도 같은 페이지면 제자리로(새 창·취소·내려받기 등 — 다음 페이지가 느려도 옛 화면이 먼저 다시 보이지 않을 만큼 길게) */
   restoreDelay: 5000
 };
@@ -205,6 +207,7 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * @param {boolean} [options.keys] 화살표 키도 받음(기본 false)
  * @param {boolean} [options.wheel] 트랙패드 가로 밀기(가로 휠)도 받음 — 페이지 전체에서(기본 false)
  * @param {number} [options.wheelDistance] 가로 휠로 넘어가는 거리(px, 기본 150)
+ * @param {boolean} [options.immediate] 효과를 기다리지 않고 곧바로 onSwipe(페이지 이동일 때, 기본 false)
  * @param {number} [options.restoreDelay] 넘긴 뒤 같은 페이지에 남았을 때 제자리로 오기까지(ms, 기본 5000)
  * @returns {{destroy: () => void}}
  */
@@ -247,8 +250,13 @@ const attach = (element, options) => {
     element.style.transition = `transform ${o.duration}ms ease-in`;
     element.style.transform = `translate3d(${dir === 'next' ? -width : width}px, 0, 0)`;
     element.setAttribute('data-s2-swiping', dir);
-    setTimeout(() => {
+    if (o.immediate) {
       o.onSwipe(dir);
+    }
+    setTimeout(() => {
+      if (!o.immediate) {
+        o.onSwipe(dir);
+      }
       // 다음 페이지가 그려질 때까지 밀린 채로 둔다 — 곧바로 되돌리면 느린 망에서 옛 화면이 다시 보였다가 바뀐다.
       // 같은 페이지에 남는 경우(새 창·취소)는 restoreDelay 뒤나 화면이 다시 보일 때(onShow·onVisible) 제자리로
       leaving = setTimeout(restore, o.restoreDelay);
