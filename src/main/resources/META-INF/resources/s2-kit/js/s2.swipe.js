@@ -29,6 +29,10 @@
  * scrollable area (carousels), or text is selected. Optional arrow keys do the same. Optional {@code wheel} takes a horizontal
  * two-finger trackpad swipe (horizontal wheel) anywhere on the page and blocks the browser's back/forward swipe meanwhile; mouse
  * drags are not taken (they select text), so plain-wheel mouse users need keys or buttons.
+ * <p>
+ * After {@code onSwipe} the element stays slid out (with {@code data-s2-swiping} set) while the next page loads, so the old page
+ * does not come back before the new one shows. It returns only when the page is shown again (back button, another tab) or after
+ * {@code restoreDelay} if nothing replaced the page.
  * <p><b>[한국어 설명]</b></p>
  * 세로 스크롤은 그대로 두고 옆으로 밀어 다음·이전 항목(페이지)으로 가는 손짓. 요소가 손가락을 따라 움직이다가 문턱을 넘으면 밀려 나가며
  * {@code onSwipe} 를 부르고, 넘지 않으면 제자리로 돌아온다. 그 방향에 갈 곳이 없으면({@code canSwipe} 가 false) 조금만 밀렸다 돌아온다.
@@ -37,6 +41,9 @@
  * 입력칸·{@code ignore} 요소·옆으로 스크롤되는 영역(카드 넘기기) 안에서 시작, 글자를 고르는 중. 화살표 키도 같이 쓸 수 있다.
  * {@code wheel} 을 켜면 페이지 어디서든 트랙패드 두 손가락 가로 밀기(가로 휠)도 받고, 그동안 브라우저의 앞·뒤 이동 손짓은 막는다.
  * 마우스 끌기는 받지 않는다(글자 고르기와 겹침) — 가로 휠이 없는 마우스는 키나 버튼으로.
+ * <p>
+ * {@code onSwipe} 뒤에는 다음 페이지가 올 때까지 밀려 나간 채로 둔다({@code data-s2-swiping} 속성 — 로딩 표시용). 옛 화면이 다시 보였다가
+ * 바뀌지 않게 하려는 것이다. 화면이 다시 보일 때(뒤로 가기·다른 탭에서 돌아옴)나 {@code restoreDelay} 가 지나도 페이지가 그대로일 때만 제자리로 온다.
  *
  * @example
  * <script type="module">
@@ -75,7 +82,9 @@ const DEFAULTS = {
   /** 휠 입력이 이만큼(ms) 끊기면 한 번의 밀기가 끝난 것으로 봄(관성 스크롤 포함) */
   wheelIdle: 160,
   /** 밀려 나가는 효과 시간(ms) */
-  duration: 180
+  duration: 180,
+  /** 넘긴 뒤 이 시간(ms)이 지나도 같은 페이지면 제자리로(새 창·취소·내려받기 등 — 다음 페이지가 느려도 옛 화면이 먼저 다시 보이지 않을 만큼 길게) */
+  restoreDelay: 5000
 };
 
 /**
@@ -196,6 +205,7 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * @param {boolean} [options.keys] 화살표 키도 받음(기본 false)
  * @param {boolean} [options.wheel] 트랙패드 가로 밀기(가로 휠)도 받음 — 페이지 전체에서(기본 false)
  * @param {number} [options.wheelDistance] 가로 휠로 넘어가는 거리(px, 기본 150)
+ * @param {number} [options.restoreDelay] 넘긴 뒤 같은 페이지에 남았을 때 제자리로 오기까지(ms, 기본 5000)
  * @returns {{destroy: () => void}}
  */
 const attach = (element, options) => {
@@ -203,6 +213,8 @@ const attach = (element, options) => {
   const can = (dir) => (typeof o.canSwipe === 'function' ? Boolean(o.canSwipe(dir)) : true);
   let start = null;
   let busy = false;
+  /** 넘긴 뒤 다음 페이지를 기다리는 중이면 제자리로 돌릴 타이머 */
+  let leaving = 0;
 
   const reset = (animate) => {
     element.style.transition = animate && !reducedMotion() ? `transform ${o.duration}ms ease-out` : '';
@@ -210,6 +222,15 @@ const attach = (element, options) => {
     if (animate) {
       setTimeout(() => { element.style.transition = ''; }, o.duration);
     }
+  };
+
+  // 넘긴 뒤 같은 페이지에 남은 경우 — 다시 밀 수 있게 제자리로
+  const restore = () => {
+    clearTimeout(leaving);
+    leaving = 0;
+    busy = false;
+    element.removeAttribute('data-s2-swiping');
+    reset(false);
   };
 
   const go = (dir) => {
@@ -225,11 +246,12 @@ const attach = (element, options) => {
     const width = element.getBoundingClientRect().width || window.innerWidth;
     element.style.transition = `transform ${o.duration}ms ease-in`;
     element.style.transform = `translate3d(${dir === 'next' ? -width : width}px, 0, 0)`;
+    element.setAttribute('data-s2-swiping', dir);
     setTimeout(() => {
       o.onSwipe(dir);
-      busy = false;
-      // 같은 화면에 남는 경우(새 창·취소)를 위해 제자리로
-      setTimeout(() => reset(false), 400);
+      // 다음 페이지가 그려질 때까지 밀린 채로 둔다 — 곧바로 되돌리면 느린 망에서 옛 화면이 다시 보였다가 바뀐다.
+      // 같은 페이지에 남는 경우(새 창·취소)는 restoreDelay 뒤나 화면이 다시 보일 때(onShow·onVisible) 제자리로
+      leaving = setTimeout(restore, o.restoreDelay);
     }, o.duration);
   };
 
@@ -359,13 +381,20 @@ const attach = (element, options) => {
   };
 
   // 뒤로 가기로 돌아온 화면(bfcache)이 밀려 나간 채로 남지 않게
-  const onShow = () => { busy = false; reset(false); };
+  const onShow = () => restore();
+  // 넘기기가 새 탭으로 열려 이 탭이 가려졌다가 돌아온 경우
+  const onVisible = () => {
+    if (leaving && document.visibilityState === 'visible') {
+      restore();
+    }
+  };
 
   element.addEventListener('touchstart', onStart, { passive: true });
   element.addEventListener('touchmove', onMove, { passive: true });
   element.addEventListener('touchend', onEnd);
   element.addEventListener('touchcancel', onEnd);
   window.addEventListener('pageshow', onShow);
+  document.addEventListener('visibilitychange', onVisible);
   if (o.keys) {
     document.addEventListener('keydown', onKey);
   }
@@ -380,13 +409,14 @@ const attach = (element, options) => {
       element.removeEventListener('touchend', onEnd);
       element.removeEventListener('touchcancel', onEnd);
       window.removeEventListener('pageshow', onShow);
+      document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('wheel', onWheel);
       if (wheel) {
         clearTimeout(wheel.timer);
         wheel = null;
       }
-      reset(false);
+      restore();
     },
     /** 코드로 넘김(버튼 등) — 같은 효과로 */
     go

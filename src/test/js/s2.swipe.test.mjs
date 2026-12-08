@@ -7,14 +7,16 @@ import assert from 'node:assert/strict';
 const windowHandlers = {};
 const docHandlers = {};
 let openDialog = false;
+let reduced = true;
 globalThis.window = {
   innerWidth: 400,
   addEventListener: (type, handler) => { windowHandlers[type] = handler; },
   removeEventListener: (type) => { delete windowHandlers[type]; },
-  matchMedia: () => ({ matches: true }), // 동작 줄이기 — 효과 없이 바로 넘어가 시험이 기다리지 않는다
+  matchMedia: () => ({ matches: reduced }), // 기본은 동작 줄이기 — 효과 없이 바로 넘어가 시험이 기다리지 않는다
   getSelection: () => ({ isCollapsed: true, toString: () => '' })
 };
 globalThis.document = {
+  visibilityState: 'visible',
   querySelector: (selector) => (selector === 'dialog[open]' && openDialog ? {} : null),
   addEventListener: (type, handler) => { docHandlers[type] = handler; },
   removeEventListener: (type) => { delete docHandlers[type]; }
@@ -26,9 +28,13 @@ const { S2Swipe } = await import('../../main/resources/META-INF/resources/s2-kit
 /** 손짓을 받을 요소 흉내 */
 const fakeElement = () => {
   const handlers = {};
+  const attrs = {};
   return {
     handlers,
+    attrs,
     style: {},
+    setAttribute: (name, value) => { attrs[name] = value; },
+    removeAttribute: (name) => { delete attrs[name]; },
     nodeType: 1,
     parentElement: null,
     scrollWidth: 400,
@@ -157,4 +163,35 @@ test('trackpad horizontal swipe when enabled — once per gesture, not vertical,
   assert.equal(el.style.transform, '');
   swipe.destroy();
   assert.equal(docHandlers.wheel, undefined);
+});
+
+test('after a swipe the element stays out while the next page loads, and comes back only if the page stays', async () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    const seen = [];
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const swipe = S2Swipe.attach(el, { onSwipe: (d) => seen.push(d), duration: 10, restoreDelay: 60 });
+    drag(el, [300, 200], [100, 210]);
+    assert.equal(el.attrs['data-s2-swiping'], 'next');
+    await wait(40);                                    // 넘김(onSwipe) 뒤 — 옛 화면을 되돌리지 않는다
+    assert.deepEqual(seen, ['next']);
+    assert.match(el.style.transform, /-400px/);
+    drag(el, [300, 200], [100, 210]);                  // 기다리는 동안 다시 밀어도 두 번 넘기지 않는다
+    assert.deepEqual(seen, ['next']);
+    await wait(60);                                    // restoreDelay 가 지나도 같은 페이지 — 제자리로
+    assert.equal(el.style.transform, '');
+    assert.equal(el.attrs['data-s2-swiping'], undefined);
+
+    drag(el, [100, 200], [300, 205]);
+    await wait(30);
+    assert.deepEqual(seen, ['next', 'prev']);
+    windowHandlers.pageshow();                         // 뒤로 가기로 돌아온 화면 — 곧바로 제자리로
+    assert.equal(el.style.transform, '');
+    assert.equal(el.attrs['data-s2-swiping'], undefined);
+    swipe.destroy();
+    assert.equal(docHandlers.visibilitychange, undefined);
+  } finally {
+    reduced = true;
+  }
 });
