@@ -40,6 +40,11 @@ check that 2 app servers × 64 = 128 connections fit those limits.
   it and retry temporary failures from where they stopped (section 8.4).
 - **Keep-alive:** checked every 60s; three missed replies close the connection. This also keeps firewalls and NAT from
   dropping idle connections.
+- **Authentication:** each new connection picks the private key file, then the password, then ssh-agent (`SSH_AUTH_SOCK`).
+  A missing key path, or a key file that cannot be read as a key (missing, permissions, format, wrong passphrase; WARN log),
+  moves on to the next one. With none of them, no connection is tried and that call fails at once (no retries, one WARN
+  line with the reason). Startup is not blocked; after `ssh-add` the next call connects.
+  ssh-agent is meant for developer PCs that keep no key file; production servers use a private key file (mounted from a secret store).
 
 ## 3. Tuning by symptom
 

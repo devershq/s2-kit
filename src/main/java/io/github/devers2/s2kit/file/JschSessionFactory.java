@@ -22,6 +22,7 @@ package io.github.devers2.s2kit.file;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.Arrays;
@@ -31,7 +32,11 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
+import com.jcraft.jsch.AgentIdentityRepository;
+import com.jcraft.jsch.AgentProxyException;
 import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.SSHAgentConnector;
 import com.jcraft.jsch.Session;
 
 import org.apache.commons.pool2.PooledObject;
@@ -105,10 +110,12 @@ public class JschSessionFactory {
     private final String privateKeyPath;
     /* privateKey 비밀번호 (있는 경우) */
     private final String passphrase;
-    /* 비밀번호 (privateKeyPath 가 없는 경우 사용) */
+    /* 비밀번호 (privateKeyPath 가 없거나 그 키를 쓸 수 없는 경우 사용) */
     private final String password;
     /* known_hosts 파일 경로 (null: ~/.ssh/known_hosts) */
     private final String knownHostsPath;
+    /* ssh-agent 소켓 경로 — null 이면 환경 변수 SSH_AUTH_SOCK (환경 변수를 바꿀 수 없는 시험에서만 정함) */
+    static volatile String sshAuthSock;
     /* 호스트 키 검증 생략 여부 (true: 중간자 공격에 노출됨) */
     private final boolean allowUnknownHosts;
 
@@ -201,7 +208,9 @@ public class JschSessionFactory {
      * @param host                 sftp host
      * @param port                 sftp port
      * @param username             sftp username
-     * @param privateKeyPath       sftp private key path
+     * @param privateKeyPath       sftp private key path. 비었거나 그 파일을 키로 읽지 못하면 password, password 도 null 이면
+     *                             ssh-agent({@code SSH_AUTH_SOCK})의 키로 인증한다 — 셋 다 없으면 연결할 때
+     *                             {@link SshAgentUnavailableException}
      * @param passphrase           sftp private key passphrase
      * @param password             sftp password
      * @param sessionMaxTotal      세션 풀의 최대 세션 수 (기본값 64)
@@ -398,28 +407,89 @@ public class JschSessionFactory {
             session.setServerAliveInterval(SERVER_ALIVE_INTERVAL_MILLIS); // 서버 연결 유지 확인 간격 (60초)
             session.setServerAliveCountMax(SERVER_ALIVE_COUNT_MAX); // 연결 유지 실패 허용 횟수
 
-            // Secrets go to JSch as bytes (the String overloads are deprecated) and are wiped after use, as JSch
-            // itself did | 비밀값은 바이트로 넘기고(String 오버로드는 deprecated) 쓴 뒤 지운다 (JSch 가 내부에서 하던 방식과 동일)
-            if (privateKeyPath != null && !privateKeyPath.isBlank()) {
-                // 개인키 설정
-                var secret = passphrase != null ? passphrase.getBytes(StandardCharsets.UTF_8) : null;
-                try {
-                    jsch.addIdentity(privateKeyPath, secret);
-                } finally {
-                    if (secret != null) {
-                        Arrays.fill(secret, (byte) 0);
-                    }
-                }
-            } else if (password != null) {
-                // privateKeyPath 가 없는 경우 password 사용 (Session 이 사본을 보관함)
-                var secret = password.getBytes(StandardCharsets.UTF_8);
-                session.setPassword(secret);
-                Arrays.fill(secret, (byte) 0);
-            }
-
+            configureAuthentication(jsch, session);
             configureHostKeyChecking(jsch, session);
             connectLimited(session);
             return new DefaultPooledObject<>(session);
+        }
+
+        /**
+         * Picks how to log in: private key file, then password, then ssh-agent | 인증 수단 고르기: 개인키 파일 → 비밀번호 → ssh-agent
+         * <p>
+         * 개인키 경로가 없거나, 있어도 그 파일을 키로 읽지 못하면(없음·권한·형식·암호 틀림) 비밀번호를, 그것도 없으면 ssh-agent
+         * ({@code SSH_AUTH_SOCK})가 가진 키를 쓴다. 셋 다 없으면 연결을 시도하지 않고 {@link SshAgentUnavailableException} 을 던진다 —
+         * 다시 해도 같으므로 {@link #getSession()} 은 재시도하지 않고 바로 알린다.
+         * 연결을 새로 만들 때마다 다시 고르므로, 나중에 키 파일을 두거나 에이전트에 키를 넣으면(예: {@code ssh-add}) 앱을 다시 띄우지 않아도
+         * 다음 연결부터 된다.
+         */
+        private void configureAuthentication(JSch jsch, Session session) throws Exception {
+            var keyProblem = addPrivateKey(jsch);
+            if (keyProblem == null) {
+                return;
+            }
+            if (password != null) {
+                // 비밀값은 바이트로 넘기고(String 오버로드는 deprecated) 쓴 뒤 지운다 (Session 이 사본을 보관함)
+                var secret = password.getBytes(StandardCharsets.UTF_8);
+                session.setPassword(secret);
+                Arrays.fill(secret, (byte) 0);
+                return;
+            }
+            useSshAgent(jsch, keyProblem);
+        }
+
+        /**
+         * Adds the private key file; returns null when added, otherwise why not | 개인키 파일을 더함 — 더했으면 null, 아니면 그 까닭
+         */
+        private String addPrivateKey(JSch jsch) {
+            if (privateKeyPath == null || privateKeyPath.isBlank()) {
+                return "no private key path";
+            }
+            // 암호는 바이트로 넘기고 쓴 뒤 지운다 (JSch 가 내부에서 하던 방식과 동일)
+            var secret = passphrase != null ? passphrase.getBytes(StandardCharsets.UTF_8) : null;
+            try {
+                jsch.addIdentity(privateKeyPath, secret);
+                return null;
+            } catch (JSchException e) {
+                var problem = "private key " + privateKeyPath + " is not usable (" + e.getMessage() + ")";
+                if (S2Util.isKorean()) {
+                    logger.warn("SFTP 개인키를 쓸 수 없어 다른 인증 수단을 씁니다: {}@{}:{} - {}", username, host, port, problem);
+                } else {
+                    logger.warn("Cannot use the SFTP private key, trying other credentials: {}@{}:{} - {}", username, host, port, problem);
+                }
+                return problem;
+            } finally {
+                if (secret != null) {
+                    Arrays.fill(secret, (byte) 0);
+                }
+            }
+        }
+
+        /**
+         * Logs in with the keys held by ssh-agent | ssh-agent 가 가진 키로 인증
+         *
+         * @param keyProblem why the private key file was not used (goes into the error) | 개인키 파일을 쓰지 못한 까닭 (오류 문구에 들어감)
+         */
+        private void useSshAgent(JSch jsch, String keyProblem) throws Exception {
+            var socket = sshAuthSock != null ? sshAuthSock : System.getenv("SSH_AUTH_SOCK");
+            var cannot = "SFTP " + username + "@" + host + ":" + port + " cannot log in: " + keyProblem + ", no password, and ";
+            var hint = " - add the key to ssh-agent (ssh-add) or set a valid private key path";
+            if (socket == null || socket.isBlank()) {
+                throw new SshAgentUnavailableException(cannot + "SSH_AUTH_SOCK is not set" + hint);
+            }
+            SSHAgentConnector connector;
+            try {
+                connector = new SSHAgentConnector(Path.of(socket));
+            } catch (AgentProxyException e) {
+                throw new SshAgentUnavailableException(cannot + "ssh-agent is not supported here (" + e.getMessage() + ")" + hint, e);
+            }
+            if (!connector.isAvailable()) {
+                throw new SshAgentUnavailableException(cannot + "ssh-agent does not answer at " + socket + hint);
+            }
+            var agent = new AgentIdentityRepository(connector);
+            if (agent.getIdentities().isEmpty()) {
+                throw new SshAgentUnavailableException(cannot + "ssh-agent (" + socket + ") has no keys" + hint);
+            }
+            jsch.setIdentityRepository(agent);
         }
 
         /**
@@ -489,6 +559,14 @@ public class JschSessionFactory {
             } catch (InterruptedException e) {
                 // 인터럽트는 재시도하지 않는다 (종료 중인 실행기 등이 알 수 있도록 상태를 되살려 전파)
                 Thread.currentThread().interrupt();
+                throw e;
+            } catch (SshAgentUnavailableException e) {
+                // 에이전트에 키가 없으면 다시 해도 같다 — 기다리지 않고 바로 알린다(스택 없이 한 줄)
+                if (S2Util.isKorean()) {
+                    logger.warn("SFTP 인증 수단이 없습니다 - {}", e.getMessage());
+                } else {
+                    logger.warn("No SFTP credentials - {}", e.getMessage());
+                }
                 throw e;
             } catch (Exception e) {
                 lastException = e;
@@ -658,4 +736,21 @@ public class JschSessionFactory {
                 sessionPool.getMaxTotal());
     }
 
+
+    /**
+     * Thrown when no private key or password is set and ssh-agent cannot supply a key | 개인키·비밀번호가 없고 ssh-agent 에서도 키를 얻지 못할 때
+     * <p>
+     * 다시 시도해도 결과가 같으므로 {@link #getSession()} 이 재시도하지 않는다.
+     */
+    public static final class SshAgentUnavailableException extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        SshAgentUnavailableException(String message) {
+            super(message);
+        }
+
+        SshAgentUnavailableException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 }

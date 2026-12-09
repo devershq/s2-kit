@@ -69,6 +69,8 @@ class SftpIntegrationTest {
     private static final AtomicInteger authentications = new AtomicInteger();
     private static final AtomicInteger peakAuthentications = new AtomicInteger();
     private static volatile long authDelayMillis = 0;
+    /** The only public key the server accepts (set by the ssh-agent tests) | 서버가 받아 주는 공개 키 (ssh-agent 시험이 정함) */
+    private static volatile PublicKey acceptedPublicKey;
 
     @BeforeAll
     static void startServer() throws IOException, java.security.GeneralSecurityException {
@@ -91,6 +93,8 @@ class SftpIntegrationTest {
             }
             return USER.equals(user) && PASSWORD.equals(password);
         });
+        server.setPublickeyAuthenticator((user, key, session) -> USER.equals(user) && acceptedPublicKey != null
+                && org.apache.sshd.common.config.keys.KeyUtils.compareKeys(acceptedPublicKey, key));
         server.setSubsystemFactories(List.of(new SftpSubsystemFactory()));
         server.setFileSystemFactory(new VirtualFileSystemFactory(root));
         server.addSessionListener(new SessionListener() {
@@ -280,6 +284,114 @@ class SftpIntegrationTest {
             return Files.readString(path);
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Logging in with ssh-agent when there is no usable private key file and no password | 쓸 수 있는 개인키 파일·비밀번호가 없을 때
+     * ssh-agent 로 인증
+     * <p>
+     * 실제 {@code ssh-agent} 를 임시 소켓으로 띄운다(없으면 건너뜀). 환경 변수 SSH_AUTH_SOCK 은 시험에서 바꿀 수 없어
+     * {@link JschSessionFactory#sshAuthSock} 으로 그 소켓을 가리킨다.
+     */
+    @Nested
+    class SshAgent {
+
+        private Process agent;
+        private Path socket;
+
+        @BeforeEach
+        void startAgent() throws Exception {
+            org.junit.jupiter.api.Assumptions.assumeTrue(commandExists("ssh-agent") && commandExists("ssh-add")
+                    && commandExists("ssh-keygen"), "ssh-agent, ssh-add and ssh-keygen are needed");
+            socket = Files.createTempDirectory(temp, "agent").resolve("sock");
+            agent = new ProcessBuilder("ssh-agent", "-D", "-a", socket.toString()).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            for (int i = 0; i < 100 && !Files.exists(socket); i++) {
+                Thread.sleep(50);
+            }
+            assertTrue(Files.exists(socket), "ssh-agent did not start");
+            JschSessionFactory.sshAuthSock = socket.toString();
+        }
+
+        @org.junit.jupiter.api.AfterEach
+        void stopAgent() {
+            JschSessionFactory.sshAuthSock = null;
+            acceptedPublicKey = null;
+            if (agent != null) {
+                agent.destroy();
+            }
+        }
+
+        private S2SftpFileManagerImpl manager(String privateKeyPath) {
+            return new S2SftpFileManagerImpl("127.0.0.1", server.getPort(), USER, privateKeyPath, null, null, 2, 0, 3000,
+                    knownHosts.toString(), false);
+        }
+
+        /** Makes a key, lets the server accept it and adds it to the agent | 키를 만들어 서버가 받게 하고 에이전트에 넣음 */
+        private void addKeyToAgent() throws Exception {
+            var key = Files.createTempDirectory(temp, "key").resolve("id_ecdsa");
+            run("ssh-keygen", "-q", "-t", "ecdsa", "-b", "256", "-N", "", "-f", key.toString());
+            acceptedPublicKey = PublicKeyEntry.parsePublicKeyEntry(Files.readString(Path.of(key + ".pub")).trim())
+                    .resolvePublicKey(null, Map.of(), null);
+            run("ssh-add", "-q", key.toString());
+        }
+
+        private void run(String... command) throws Exception {
+            var pb = new ProcessBuilder(command).redirectErrorStream(true);
+            pb.environment().put("SSH_AUTH_SOCK", socket.toString());
+            var p = pb.start();
+            var out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertEquals(0, p.waitFor(), String.join(" ", command) + ": " + out);
+        }
+
+        @Test
+        void usesTheAgentKeyWhenNoKeyPathIsGiven() throws Exception {
+            addKeyToAgent();
+            try (var sftp = manager(null)) {
+                assertEquals(5, sftp.writeFile(data("agent"), "/agent", "a.txt"));
+                assertEquals("agent", Files.readString(root.resolve("agent/a.txt")));
+            }
+        }
+
+        @Test
+        void usesTheAgentKeyWhenTheKeyFileIsMissingOrNotAKey() throws Exception {
+            addKeyToAgent();
+            var notAKey = Files.writeString(temp.resolve("not-a-key"), "not a key");
+            for (var path : List.of(temp.resolve("missing-key").toString(), notAKey.toString())) {
+                try (var sftp = manager(path)) {
+                    assertEquals(1, sftp.writeFile(data("x"), "/agent-fallback", Path.of(path).getFileName() + ".txt"));
+                }
+            }
+        }
+
+        @Test
+        void anEmptyAgentFailsAtOnceWithTheReason() {
+            try (var sftp = manager(temp.resolve("missing-key").toString())) {
+                long start = System.nanoTime();
+                var e = assertThrows(RuntimeException.class, () -> sftp.writeFile(data("x"), "/agent-empty", "a.txt"));
+                long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+                // 다시 해도 같으므로 재시도(0.5~1.5초 쉬며 3번)하지 않는다
+                assertTrue(millis < 1000, "took " + millis + " ms");
+                assertTrue(causes(e).contains("has no keys") && causes(e).contains("missing-key"), causes(e));
+            }
+        }
+
+        @Test
+        void noAgentSocketSaysSo() {
+            JschSessionFactory.sshAuthSock = "";
+            try (var sftp = manager(null)) {
+                var e = assertThrows(RuntimeException.class, () -> sftp.writeFile(data("x"), "/agent-none", "a.txt"));
+                assertTrue(causes(e).contains("SSH_AUTH_SOCK is not set"), causes(e));
+            }
+        }
+
+        private boolean commandExists(String name) {
+            try {
+                return new ProcessBuilder("sh", "-c", "command -v " + name).start().waitFor() == 0;
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 
