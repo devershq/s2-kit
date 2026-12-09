@@ -69,7 +69,8 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 ### Changed
 
 - `S2SftpFileManagerImpl` (`JschSessionFactory`) authentication: with no private key path, or a key file that cannot be
-  read as a key, it uses the password, and without one the keys in **ssh-agent** (`SSH_AUTH_SOCK`). With none of them no
+  read as a key, it uses the password, and without one the keys in **ssh-agent** (`SSH_AUTH_SOCK`). The WARN about an
+  unusable key file is logged only the first time and when the reason changes (not on every new connection). With none of them no
   connection is tried and the call fails at once with `JschSessionFactory.SshAgentUnavailableException` carrying the reason
   (no retries). A wrong key path used to fail the connection with no fallback (SFTP-GUIDE section 2).
 - `s2.editor.js`: when none of the files picked with the photo button is an image, it reports it through `onError`

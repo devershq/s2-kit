@@ -31,6 +31,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.jcraft.jsch.AgentIdentityRepository;
 import com.jcraft.jsch.AgentProxyException;
@@ -157,6 +158,9 @@ public class JschSessionFactory {
 
     /* close() 이후에는 풀을 다시 만들지 않고 즉시 실패한다 */
     private volatile boolean closed = false;
+
+    /* 마지막으로 경고한 개인키 문제 — 새 연결마다 같은 경고가 쌓이지 않게 처음과 까닭이 바뀔 때만 남긴다 (키를 다시 쓸 수 있게 되면 비움) */
+    private final AtomicReference<String> lastKeyProblem = new AtomicReference<>();
 
     /**
      * 기본 풀 크기로 생성한다. 호스트 키는 {@code ~/.ssh/known_hosts}로 검증한다.
@@ -439,6 +443,9 @@ public class JschSessionFactory {
 
         /**
          * Adds the private key file; returns null when added, otherwise why not | 개인키 파일을 더함 — 더했으면 null, 아니면 그 까닭
+         * <p>
+         * 키를 쓸 수 없다는 WARN 은 처음과 까닭이 바뀔 때만 남긴다(연결마다 다시 확인하지만 로그는 쌓지 않음). 키를 다시 쓸 수 있게 되면
+         * 잊으므로, 나중에 또 문제가 생기면 다시 남긴다.
          */
         private String addPrivateKey(JSch jsch) {
             if (privateKeyPath == null || privateKeyPath.isBlank()) {
@@ -448,9 +455,14 @@ public class JschSessionFactory {
             var secret = passphrase != null ? passphrase.getBytes(StandardCharsets.UTF_8) : null;
             try {
                 jsch.addIdentity(privateKeyPath, secret);
+                lastKeyProblem.set(null);
                 return null;
             } catch (JSchException e) {
                 var problem = "private key " + privateKeyPath + " is not usable (" + e.getMessage() + ")";
+                // 동시에 연결을 맺는 스레드 중 하나만 남기도록 바꾸기와 비교를 한 번에 한다
+                if (problem.equals(lastKeyProblem.getAndSet(problem))) {
+                    return problem;
+                }
                 if (S2Util.isKorean()) {
                     logger.warn("SFTP 개인키를 쓸 수 없어 다른 인증 수단을 씁니다: {}@{}:{} - {}", username, host, port, problem);
                 } else {

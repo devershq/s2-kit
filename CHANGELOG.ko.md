@@ -54,6 +54,7 @@
 - `s2.editor.js`: 사진 버튼으로 고른 파일 중 사진이 하나도 없으면 조용히 끝내지 않고 `onError` 로 알림(`labels.notImage`). 사진 판정은 `S2Image.isImage`(형식이 비면 확장자).
 - `S2Util.fetch` 는 오류 응답에 `message` 가 없으면 RFC 9457 문제 응답(Spring `ProblemDetail` 등)의 `detail` 을 오류 메시지로 쓴다(전에는 JSON 전체 문자열).
 - `S2SftpFileManagerImpl`(`JschSessionFactory`) 인증: 개인키 경로가 없거나 그 파일을 키로 읽지 못하면 비밀번호, 그것도 없으면 **ssh-agent**(`SSH_AUTH_SOCK`)의 키로 접속한다.
+  키 파일을 쓸 수 없다는 WARN 은 처음과 까닭이 바뀔 때만 남긴다(새 연결마다 쌓이지 않음).
   셋 다 없으면 연결을 시도하지 않고 그 작업이 바로 `JschSessionFactory.SshAgentUnavailableException`(까닭을 담은 문구)으로 실패한다(재시도 없음).
   전에는 개인키 경로가 틀리면 다른 수단 없이 연결 오류였다(SFTP-GUIDE 2장).
 - `S2SftpFileManagerImpl.readFile`: 없는 파일은 오류 로그 없이 `s2kit.file.notFound`("…을(를) 찾을 수 없습니다")로 알린다 — S3 구현과 같음.
