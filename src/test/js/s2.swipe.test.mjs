@@ -274,3 +274,24 @@ test('peek slides in fully on a swipe (keys too) and hides when the page stays',
     reduced = true;
   }
 });
+
+test('peek is asked once per gesture for a way without a preview, again on the next gesture', () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    let asked = 0;
+    const swipe = S2Swipe.attach(el, { onSwipe: () => {}, duration: 10, peek: () => { asked += 1; return null; } });
+    el.handlers.touchstart(touch(300, 200, el, 0));
+    for (let i = 1; i <= 5; i++) el.handlers.touchmove(touch(300 - i * 10, 201, el, i * 100)); // 천천히 — 튕김으로 넘어가지 않게
+    assert.equal(asked, 1);                             // 끄는 동안 프레임마다 다시 묻지 않음
+    assert.match(el.style.transform, /-50px/);          // 미리 보기 없이 기존처럼 밀림
+    el.handlers.touchend({ touches: [] });
+    el.handlers.touchstart(touch(300, 200, el, 500));
+    el.handlers.touchmove(touch(280, 201, el, 516));
+    assert.equal(asked, 2);                             // 새 손짓이면 다시 물음(그사이 생겼을 수 있음)
+    el.handlers.touchend({ touches: [] });
+    swipe.destroy();
+  } finally {
+    reduced = true;
+  }
+});

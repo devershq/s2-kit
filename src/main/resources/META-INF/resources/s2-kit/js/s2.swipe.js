@@ -238,6 +238,8 @@ const attach = (element, options) => {
   let shown = null;
   /** 숨기는 효과가 끝나면 지울 타이머 — 같은 요소를 곧바로 다시 보이면 취소 */
   const hideTimers = new WeakMap();
+  /** 이번 손짓에서 미리 보기가 없던 방향 — 프레임마다 peek·matchMedia 를 다시 부르지 않게(손짓을 새로 시작하면 지움) */
+  let peekMissing = null;
   const clearPeek = (el) => {
     hideTimers.delete(el);
     el.style.transition = '';
@@ -265,8 +267,12 @@ const attach = (element, options) => {
       return shown;
     }
     hidePeek(false);
-    const el = typeof o.peek === 'function' && !reducedMotion() ? o.peek(dir) : null;
+    if (typeof o.peek !== 'function' || peekMissing === dir) {
+      return null;
+    }
+    const el = reducedMotion() ? null : o.peek(dir);
     if (!el) {
+      peekMissing = dir;
       return null;
     }
     clearTimeout(hideTimers.get(el));
@@ -368,6 +374,7 @@ const attach = (element, options) => {
       return;
     }
     start = { x: touch.clientX, y: touch.clientY, axis: null, dx: 0, lastX: touch.clientX, lastT: event.timeStamp, velocity: 0 };
+    peekMissing = null;
   };
 
   const onMove = (event) => {
@@ -425,6 +432,7 @@ const attach = (element, options) => {
       return;
     }
     const dir = event.key === 'ArrowRight' ? 'next' : 'prev';
+    peekMissing = null;
     if (can(dir)) {
       event.preventDefault();
       go(dir);
@@ -449,6 +457,7 @@ const attach = (element, options) => {
       const target = event.target;
       const skip = busy || (target && target.closest && target.closest(o.ignore)) || hasOpenDialog() || insideHorizontalScroller(target, null);
       wheel = { axis: skip ? 'y' : null, dx: 0, dy: 0, done: false, timer: 0 };
+      peekMissing = null;
     }
     clearTimeout(wheel.timer);
     wheel.timer = setTimeout(endWheel, o.wheelIdle);
