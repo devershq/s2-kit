@@ -72,6 +72,9 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
   (`labels.notImage`) instead of doing nothing. Images are recognised with `S2Image.isImage` (by extension when the type is missing).
 - `S2Util.fetch` uses the `detail` of an RFC 9457 problem response (such as Spring `ProblemDetail`) as the error
   message when there is no `message`, instead of the whole JSON text.
+- `S2SftpFileManagerImpl.readFile` reports a missing file as `s2kit.file.notFound` without an error log, like the S3
+  implementation. It used to wrap it as `s2kit.file.downloadFailed` and log an ERROR with the stack trace, so callers
+  that fall back to another file filled the log.
 
 ### Removed
 

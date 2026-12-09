@@ -53,6 +53,8 @@
 
 - `s2.editor.js`: 사진 버튼으로 고른 파일 중 사진이 하나도 없으면 조용히 끝내지 않고 `onError` 로 알림(`labels.notImage`). 사진 판정은 `S2Image.isImage`(형식이 비면 확장자).
 - `S2Util.fetch` 는 오류 응답에 `message` 가 없으면 RFC 9457 문제 응답(Spring `ProblemDetail` 등)의 `detail` 을 오류 메시지로 쓴다(전에는 JSON 전체 문자열).
+- `S2SftpFileManagerImpl.readFile`: 없는 파일은 오류 로그 없이 `s2kit.file.notFound`("…을(를) 찾을 수 없습니다")로 알린다 — S3 구현과 같음.
+  전에는 "내려받지 못했습니다"(`s2kit.file.downloadFailed`)로 감싸고 스택과 함께 ERROR 로그를 남겨, 없을 때 다른 파일로 대체하는 호출마다 로그가 쌓였다.
 
 ### 제거
 

@@ -332,6 +332,8 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         var remoteFileFullPath = S2FileUtil.resolveRemoteWithin(savePath, saveName);
         Session session = null;
         ChannelSftp channel = null;
+        // 파일이 없는 것은 호출 측이 처리할 일(예: 다른 파일로 대체)이라 오류 로그를 남기지 않는다 (S3 구현과 같음)
+        S2RuntimeException notFound = null;
 
         try {
             // 세션/채널은 스트림을 반환하기 직전까지 열리며, 호출 측이 스트림을 닫을 때 함께 정리된다.
@@ -342,8 +344,9 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
 
             if (!exists(channel, remoteFileFullPath)) {
-                throw new S2RuntimeException("Remote file not found: " + remoteFileFullPath,
+                notFound = new S2RuntimeException("Remote file not found: " + remoteFileFullPath,
                         S2KitMessages.key("s2kit.file.notFound", saveName));
+                throw notFound;
             }
 
             var rawInputStream = channel.get(remoteFileFullPath);
@@ -361,6 +364,9 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             }
             if (session != null) {
                 jschSessionFactory.returnSession(session);
+            }
+            if (e == notFound) {
+                throw notFound;
             }
             if (S2Util.isKorean()) {
                 logger.error("원격 파일 다운로드 스트림 열기 실패: {}", saveName, e);
