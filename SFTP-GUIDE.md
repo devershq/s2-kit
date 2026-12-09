@@ -239,6 +239,24 @@ whenever the size changes.
 
 - [ ] **Server settings** (section 4): `MaxStartups` for the size, `Subsystem sftp internal-sftp`. Check that the
   account's `ulimit -u`/`-n` covers (app servers × max connections)
+- [ ] **A files-only account**: the account the app uses can do SFTP only, with no shell, and is locked into the file
+  folder, so a leaked key cannot run commands on the server.
+  ```text
+  # /etc/ssh/sshd_config
+  Match User appfiles
+      ForceCommand internal-sftp
+      ChrootDirectory /srv/sftp          # owned by root and not writable by others; only the app's subfolder (e.g. upload) belongs to the account
+      AllowTcpForwarding no
+      X11Forwarding no
+  ```
+  Once locked in, the paths the app sees start at that folder (`/srv/sftp/upload` → `/upload`).
+- [ ] **Keep the key in a file**: the private key on the app server has mode 600 and only the app's account can read it.
+  Deliver it from a secret store or the deployment settings, never from the repository. ssh-agent login (section 2) is
+  for developer PCs that keep no key file; production uses a key file
+- [ ] **Limit where logins come from**: add `restrict,from="<app server address>"` to that key's line in
+  `authorized_keys`, and let the firewall open the SSH port to the app servers only
+- [ ] **Pin the host key**: put the server's host key in the app server's `known_hosts` beforehand (`known-hosts-path`
+  in section 6). Do not turn on `allowUnknownHosts` (the default checks it)
 - [ ] **Upload disk** (section 8.5): its own partition or quota, with a usage alert (for example 80%)
 - [ ] **Partial files** (section 8.4): a cron job on the SFTP server that deletes `.s2part` files older than a day
   ```bash

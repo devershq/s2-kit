@@ -225,6 +225,20 @@ S2UploadQueue uploadQueue = S2UploadQueue.builder(sftp)
 
 - [ ] **서버 설정**(4절): 규모에 맞는 `MaxStartups`, `Subsystem sftp internal-sftp`. 계정의 `ulimit -u`/`-n`이
   (앱 서버 수 × 최대 연결 수)를 감당하는지 확인
+- [ ] **파일 전용 계정**: 앱이 쓰는 계정은 SFTP 만 되고 셸은 막는다. 파일 폴더 밖으로 못 나가게 가둔다 — 키가 새어도 서버 명령을 못 돌린다.
+  ```text
+  # /etc/ssh/sshd_config
+  Match User appfiles
+      ForceCommand internal-sftp
+      ChrootDirectory /srv/sftp          # 이 폴더는 root 소유·다른 사람 쓰기 불가, 앱이 쓰는 하위 폴더(예: upload)만 계정 소유
+      AllowTcpForwarding no
+      X11Forwarding no
+  ```
+  가둔 뒤에는 앱이 보는 경로가 그 폴더 기준이 된다(`/srv/sftp/upload` → `/upload`).
+- [ ] **키는 파일로**: 앱 서버의 개인키는 권한 600, 앱 실행 계정만 읽게 둔다. 비밀값 저장소·배포 설정으로 넣고 저장소에 커밋하지 않는다.
+  ssh-agent 인증(2절)은 키를 파일로 두지 않는 개발 PC 용이다 — 운영은 키 파일
+- [ ] **접속 출처 제한**: `authorized_keys` 의 그 키 줄에 `restrict,from="<앱 서버 주소>"` 를 붙이고, 방화벽으로 SSH 포트를 앱 서버에서만 연다
+- [ ] **호스트 키 고정**: 서버 호스트 키를 앱 서버의 `known_hosts`(6절 `known-hosts-path`)에 미리 넣는다. `allowUnknownHosts` 는 켜지 않는다(기본값이 확인함)
 - [ ] **업로드 디스크**(8.5절): 별도 파티션이나 쿼터, 사용량 경보(예: 80%)
 - [ ] **부분 파일 정리**(8.4절): SFTP 서버에 하루 지난 `.s2part`를 지우는 cron
   ```bash
