@@ -290,8 +290,13 @@ const attach = (element, options) => {
     return shown;
   };
 
-  /** 손가락(휠) 이동 dx 만큼 요소와 미리 보기를 옮긴다 */
-  const follow = (dx) => {
+  /**
+   * 손가락(휠) 이동 dx 만큼 요소와 미리 보기를 옮긴다.
+   * 가로로 판정하기까지 움직인 거리(minDistance)는 빼고 옮긴다 — 판정되는 순간 그만큼 한 번에 튀지 않고 0 에서 출발하게.
+   * 넘길지는 여전히 실제 이동으로 정한다(commits·wheelDistance).
+   */
+  const follow = (rawDx) => {
+    const dx = Math.sign(rawDx) * Math.max(Math.abs(rawDx) - o.minDistance, 0);
     const dir = direction(dx);
     const allowed = can(dir);
     const moved = offset(dx, allowed);

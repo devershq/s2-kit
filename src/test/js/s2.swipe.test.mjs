@@ -232,11 +232,11 @@ test('peek follows the finger beside the element, only where allowed, and goes b
     el.handlers.touchstart(touch(300, 200, el, 0));
     el.handlers.touchmove(touch(250, 202, el, 50));
     assert.equal(peeks.next.style.visibility, 'visible');
-    assert.equal(peeks.next.style.transform, 'translate3d(350px, 0, 0)'); // 폭 400 옆에서 손가락만큼(−50)
+    assert.equal(peeks.next.style.transform, 'translate3d(362px, 0, 0)'); // 폭 400 옆에서 손가락만큼(−50)에서 판정 거리 12 를 뺀 −38
     assert.equal(peeks.next.vars['--s2-peek-top'], '56px');
     assert.equal(peeks.next.vars['--s2-peek-width'], '400px');
     el.handlers.touchmove(touch(240, 202, el, 60));
-    assert.equal(peeks.next.style.transform, 'translate3d(340px, 0, 0)');
+    assert.equal(peeks.next.style.transform, 'translate3d(352px, 0, 0)');
     assert.deepEqual(asked, ['next']);                  // 같은 방향이면 다시 묻지 않음
     el.handlers.touchmove(touch(320, 202, el, 80));      // 이전으로 — 갈 곳이 없어 미리 보기 없음
     assert.equal(peeks.next.style.visibility, '');
@@ -284,7 +284,7 @@ test('peek is asked once per gesture for a way without a preview, again on the n
     el.handlers.touchstart(touch(300, 200, el, 0));
     for (let i = 1; i <= 5; i++) el.handlers.touchmove(touch(300 - i * 10, 201, el, i * 100)); // 천천히 — 튕김으로 넘어가지 않게
     assert.equal(asked, 1);                             // 끄는 동안 프레임마다 다시 묻지 않음
-    assert.match(el.style.transform, /-50px/);          // 미리 보기 없이 기존처럼 밀림
+    assert.match(el.style.transform, /-38px/);          // 미리 보기 없이 기존처럼 밀림(판정 거리 12 를 뺌)
     el.handlers.touchend({ touches: [] });
     el.handlers.touchstart(touch(300, 200, el, 500));
     el.handlers.touchmove(touch(280, 201, el, 516));
@@ -294,4 +294,18 @@ test('peek is asked once per gesture for a way without a preview, again on the n
   } finally {
     reduced = true;
   }
+});
+
+test('drag starts from 0 once it turns horizontal — the distance needed to tell the axis is not jumped at once', () => {
+  const el = fakeElement();
+  const swipe = S2Swipe.attach(el, { onSwipe: () => {} });
+  el.handlers.touchstart(touch(300, 200, el, 0));
+  el.handlers.touchmove(touch(290, 200, el, 100));    // 아직 판정 전(10 < 12) — 그대로
+  assert.equal(el.style.transform, undefined);
+  el.handlers.touchmove(touch(287, 200, el, 200));    // 가로로 판정(13) — 1 만큼만
+  assert.match(el.style.transform, /translate3d\(-1px/);
+  el.handlers.touchmove(touch(280, 200, el, 300));
+  assert.match(el.style.transform, /translate3d\(-8px/);
+  el.handlers.touchend({ touches: [] });
+  swipe.destroy();
 });
