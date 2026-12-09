@@ -213,9 +213,14 @@ S2Swipe.attach(document.querySelector('main'), {
   canSwipe: (dir) => Boolean(dir === 'next' ? nextUrl : prevUrl), // nothing there: pulls a little and returns
   onSwipe: (dir) => { location.href = dir === 'next' ? nextUrl : prevUrl; },
   keys: true,                                                      // ← → too
-  wheel: true                                                      // trackpad horizontal swipe
+  wheel: true,                                                     // trackpad horizontal swipe
+  peek: (dir) => document.querySelector(`[data-peek="${dir}"]`)    // preview sliding in beside (optional)
 });
 ```
+
+`peek` makes a preview of the next / previous item slide in beside the element while dragging, like a native pager. Keep the preview
+`position: fixed` and invisible by default (`visibility: hidden`); while shown it gets inline `visibility`/`transform` and
+`--s2-peek-top`/`--s2-peek-left`/`--s2-peek-width` (the element's box in px) to place itself. Only `transform` changes per frame.
 
 #### Cache browser files for a year (`S2StaticResourcesConfiguration`, fingerprinted paths)
 

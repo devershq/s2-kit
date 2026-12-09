@@ -33,6 +33,12 @@
  * After {@code onSwipe} the element stays slid out (with {@code data-s2-swiping} set) while the next page loads, so the old page
  * does not come back before the new one shows. It returns only when the page is shown again (back button, another tab) or after
  * {@code restoreDelay} if nothing replaced the page.
+ * <p>
+ * Optional {@code peek} returns an element that slides in beside the moving element while dragging (a preview of the next / previous
+ * item, like a native pager). The element should be fixed and invisible by default (for example {@code visibility: hidden}); while
+ * shown it gets inline {@code visibility}, {@code transform} and the custom properties {@code --s2-peek-top}, {@code --s2-peek-left},
+ * {@code --s2-peek-width} (the moving element's box in px) to place itself, and on a swipe it slides in fully and stays until the page
+ * changes. Only {@code transform} changes per frame.
  * <p><b>[한국어 설명]</b></p>
  * 세로 스크롤은 그대로 두고 옆으로 밀어 다음·이전 항목(페이지)으로 가는 손짓. 요소가 손가락을 따라 움직이다가 문턱을 넘으면 밀려 나가며
  * {@code onSwipe} 를 부르고, 넘지 않으면 제자리로 돌아온다. 그 방향에 갈 곳이 없으면({@code canSwipe} 가 false) 조금만 밀렸다 돌아온다.
@@ -44,6 +50,11 @@
  * <p>
  * {@code onSwipe} 뒤에는 다음 페이지가 올 때까지 밀려 나간 채로 둔다({@code data-s2-swiping} 속성 — 로딩 표시용). 옛 화면이 다시 보였다가
  * 바뀌지 않게 하려는 것이다. 화면이 다시 보일 때(뒤로 가기·다른 탭에서 돌아옴)나 {@code restoreDelay} 가 지나도 페이지가 그대로일 때만 제자리로 온다.
+ * <p>
+ * {@code peek} 을 주면 끄는 동안 움직이는 요소 옆에 그 방향의 미리 보기 요소가 붙어 같이 들어온다(앱의 페이지 넘기기처럼). 미리 보기 요소는
+ * fixed 로 두고 평소에는 보이지 않게(예: {@code visibility: hidden}) 한다. 보이는 동안 인라인 {@code visibility}·{@code transform} 과
+ * 자리를 잡을 CSS 변수 {@code --s2-peek-top}·{@code --s2-peek-left}·{@code --s2-peek-width}(움직이는 요소의 상자, px)를 받고,
+ * 넘어가면 화면을 다 덮을 때까지 들어와 페이지가 바뀔 때까지 남는다. 끄는 동안 바뀌는 것은 {@code transform} 뿐이다.
  *
  * @example
  * <script type="module">
@@ -52,7 +63,8 @@
  *         canSwipe: (dir) => Boolean(dir === 'next' ? nextUrl : prevUrl),
  *         onSwipe: (dir) => { location.href = dir === 'next' ? nextUrl : prevUrl; },
  *         keys: true,
- *         wheel: true
+ *         wheel: true,
+ *         peek: (dir) => document.querySelector(`[data-peek="${dir}"]`)
  *     });
  *     // swipe.destroy();
  * </script>
@@ -209,6 +221,7 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * @param {number} [options.wheelDistance] 가로 휠로 넘어가는 거리(px, 기본 150)
  * @param {boolean} [options.immediate] 효과를 기다리지 않고 곧바로 onSwipe(페이지 이동일 때, 기본 false)
  * @param {number} [options.restoreDelay] 넘긴 뒤 같은 페이지에 남았을 때 제자리로 오기까지(ms, 기본 5000)
+ * @param {(dir: 'next' | 'prev') => (HTMLElement | null)} [options.peek] 끄는 동안 옆에서 따라 들어올 미리 보기 요소(없으면 null)
  * @returns {{destroy: () => void}}
  */
 const attach = (element, options) => {
@@ -219,12 +232,82 @@ const attach = (element, options) => {
   /** 넘긴 뒤 다음 페이지를 기다리는 중이면 제자리로 돌릴 타이머 */
   let leaving = 0;
 
+  // ── 미리 보기(peek) — 끄는 방향의 요소를 움직이는 요소 바로 옆(±폭)에 두고 같은 거리만큼 옮긴다.
+  // 자리(CSS 변수)는 보이기 시작할 때 한 번만 정하고, 프레임마다는 transform 만 바꾼다(레이아웃 없이 합성만) ──
+  /** 지금 보이는 미리 보기 {dir, el, base} */
+  let shown = null;
+  /** 숨기는 효과가 끝나면 지울 타이머 — 같은 요소를 곧바로 다시 보이면 취소 */
+  const hideTimers = new WeakMap();
+  const clearPeek = (el) => {
+    hideTimers.delete(el);
+    el.style.transition = '';
+    el.style.transform = '';
+    el.style.visibility = '';
+  };
+  const hidePeek = (animate) => {
+    const s = shown;
+    shown = null;
+    if (!s) {
+      return;
+    }
+    if (animate && !reducedMotion()) {
+      s.el.style.transition = `transform ${o.duration}ms ease-out`;
+      s.el.style.transform = `translate3d(${s.base}px, 0, 0)`;
+      hideTimers.set(s.el, setTimeout(() => clearPeek(s.el), o.duration));
+    } else {
+      clearTimeout(hideTimers.get(s.el));
+      clearPeek(s.el);
+    }
+  };
+  /** 그 방향 미리 보기를 옆에 둔다 — 새로 보였으면 fresh(곧바로 효과를 줄 때 시작 자리를 먼저 그려야 함) */
+  const showPeek = (dir) => {
+    if (shown && shown.dir === dir) {
+      return shown;
+    }
+    hidePeek(false);
+    const el = typeof o.peek === 'function' && !reducedMotion() ? o.peek(dir) : null;
+    if (!el) {
+      return null;
+    }
+    clearTimeout(hideTimers.get(el));
+    hideTimers.delete(el);
+    const rect = element.getBoundingClientRect();
+    const width = rect.width || window.innerWidth;
+    const base = dir === 'next' ? width : -width;
+    el.style.setProperty('--s2-peek-top', `${rect.top || 0}px`);
+    el.style.setProperty('--s2-peek-left', `${rect.left || 0}px`);
+    el.style.setProperty('--s2-peek-width', `${width}px`);
+    el.style.transition = '';
+    el.style.transform = `translate3d(${base}px, 0, 0)`;
+    el.style.visibility = 'visible';
+    shown = { dir, el, base, fresh: true };
+    return shown;
+  };
+
+  /** 손가락(휠) 이동 dx 만큼 요소와 미리 보기를 옮긴다 */
+  const follow = (dx) => {
+    const dir = direction(dx);
+    const allowed = can(dir);
+    const moved = offset(dx, allowed);
+    // 미리 보기 자리는 요소를 옮기기 전에 읽는다 — 옮긴 뒤에 읽으면 이동분만큼 어긋나고, 쓰기 뒤 읽기라 레이아웃을 한 번 더 강제한다
+    const s = allowed && dx !== 0 ? showPeek(dir) : null;
+    if (!s) {
+      hidePeek(false);
+    }
+    element.style.transform = `translate3d(${moved}px, 0, 0)`;
+    if (s) {
+      s.fresh = false;
+      s.el.style.transform = `translate3d(${s.base + moved}px, 0, 0)`;
+    }
+  };
+
   const reset = (animate) => {
     element.style.transition = animate && !reducedMotion() ? `transform ${o.duration}ms ease-out` : '';
     element.style.transform = '';
     if (animate) {
       setTimeout(() => { element.style.transition = ''; }, o.duration);
     }
+    hidePeek(animate);
   };
 
   // 넘긴 뒤 같은 페이지에 남은 경우 — 다시 밀 수 있게 제자리로
@@ -247,8 +330,16 @@ const attach = (element, options) => {
       return;
     }
     const width = element.getBoundingClientRect().width || window.innerWidth;
+    const peek = showPeek(dir);
+    if (peek && peek.fresh) {
+      void peek.el.offsetWidth; // 키·버튼으로 넘길 때 — 옆 자리를 먼저 그려야 거기서부터 들어온다
+    }
     element.style.transition = `transform ${o.duration}ms ease-in`;
     element.style.transform = `translate3d(${dir === 'next' ? -width : width}px, 0, 0)`;
+    if (peek) {
+      peek.el.style.transition = `transform ${o.duration}ms ease-in`;
+      peek.el.style.transform = 'translate3d(0, 0, 0)';
+    }
     element.setAttribute('data-s2-swiping', dir);
     if (o.immediate) {
       o.onSwipe(dir);
@@ -303,7 +394,7 @@ const attach = (element, options) => {
     start.lastX = touch.clientX;
     start.lastT = event.timeStamp;
     start.dx = dx;
-    element.style.transform = `translate3d(${offset(dx, can(direction(dx)))}px, 0, 0)`;
+    follow(dx);
   };
 
   const onEnd = () => {
@@ -385,7 +476,7 @@ const attach = (element, options) => {
       go(dir);
       return;
     }
-    element.style.transform = `translate3d(${offset(wheel.dx, can(dir))}px, 0, 0)`;
+    follow(wheel.dx);
   };
 
   // 뒤로 가기로 돌아온 화면(bfcache)이 밀려 나간 채로 남지 않게

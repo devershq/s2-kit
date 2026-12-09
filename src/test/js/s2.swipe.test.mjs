@@ -210,3 +210,67 @@ test('immediate calls onSwipe as the slide starts, not after it', () => {
     reduced = true;
   }
 });
+
+/** 미리 보기 요소 흉내 — 인라인 style 과 CSS 변수만 */
+const fakePeek = () => {
+  const vars = {};
+  return { vars, style: { setProperty: (name, value) => { vars[name] = value; } }, offsetWidth: 400 };
+};
+
+test('peek follows the finger beside the element, only where allowed, and goes back on a short drag', async () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    el.getBoundingClientRect = () => ({ width: 400, top: 56, left: 0 });
+    const peeks = { next: fakePeek(), prev: fakePeek() };
+    const asked = [];
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const swipe = S2Swipe.attach(el, {
+      onSwipe: () => {}, canSwipe: (d) => d === 'next', duration: 10,
+      peek: (d) => { asked.push(d); return peeks[d]; }
+    });
+    el.handlers.touchstart(touch(300, 200, el, 0));
+    el.handlers.touchmove(touch(250, 202, el, 50));
+    assert.equal(peeks.next.style.visibility, 'visible');
+    assert.equal(peeks.next.style.transform, 'translate3d(350px, 0, 0)'); // 폭 400 옆에서 손가락만큼(−50)
+    assert.equal(peeks.next.vars['--s2-peek-top'], '56px');
+    assert.equal(peeks.next.vars['--s2-peek-width'], '400px');
+    el.handlers.touchmove(touch(240, 202, el, 60));
+    assert.equal(peeks.next.style.transform, 'translate3d(340px, 0, 0)');
+    assert.deepEqual(asked, ['next']);                  // 같은 방향이면 다시 묻지 않음
+    el.handlers.touchmove(touch(320, 202, el, 80));      // 이전으로 — 갈 곳이 없어 미리 보기 없음
+    assert.equal(peeks.next.style.visibility, '');
+    assert.equal(peeks.prev.style.visibility, undefined);
+    el.handlers.touchmove(touch(280, 202, el, 100));
+    el.handlers.touchend({ touches: [] });               // 짧게 밀고 놓음 — 옆으로 돌아갔다 숨는다
+    assert.equal(peeks.next.style.transform, 'translate3d(400px, 0, 0)');
+    await wait(30);
+    assert.equal(peeks.next.style.visibility, '');
+    assert.equal(peeks.next.style.transform, '');
+    swipe.destroy();
+  } finally {
+    reduced = true;
+  }
+});
+
+test('peek slides in fully on a swipe (keys too) and hides when the page stays', async () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    const peek = fakePeek();
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const swipe = S2Swipe.attach(el, { onSwipe: () => {}, duration: 10, restoreDelay: 30, keys: true, peek: (d) => (d === 'next' ? peek : null) });
+    drag(el, [300, 200], [100, 210]);
+    assert.equal(peek.style.transform, 'translate3d(0, 0, 0)');
+    assert.equal(peek.style.visibility, 'visible');
+    await wait(60);                                     // 같은 페이지에 남음 — 함께 숨는다
+    assert.equal(peek.style.visibility, '');
+    docHandlers.keydown({ key: 'ArrowRight', target: null, preventDefault: () => {} });
+    assert.equal(peek.style.transform, 'translate3d(0, 0, 0)');
+    assert.equal(peek.style.visibility, 'visible');
+    swipe.destroy();
+    assert.equal(peek.style.visibility, '');
+  } finally {
+    reduced = true;
+  }
+});

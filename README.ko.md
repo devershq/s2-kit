@@ -212,9 +212,14 @@ S2Swipe.attach(document.querySelector('main'), {
   canSwipe: (dir) => Boolean(dir === 'next' ? nextUrl : prevUrl), // 갈 곳이 없으면 조금 밀렸다 돌아옴
   onSwipe: (dir) => { location.href = dir === 'next' ? nextUrl : prevUrl; },
   keys: true,                                                      // ← → 도
-  wheel: true                                                      // 트랙패드 가로 밀기
+  wheel: true,                                                     // 트랙패드 가로 밀기
+  peek: (dir) => document.querySelector(`[data-peek="${dir}"]`)    // 옆에서 따라 들어오는 미리 보기(선택)
 });
 ```
+
+`peek` 을 주면 끄는 동안 그 방향의 미리 보기가 요소 옆에 붙어 같이 들어온다(앱의 페이지 넘기기처럼). 미리 보기는 `position: fixed` 로,
+평소에는 보이지 않게(`visibility: hidden`) 둔다. 보이는 동안 인라인 `visibility`·`transform` 과 자리를 잡을 `--s2-peek-top`·`--s2-peek-left`·`--s2-peek-width`
+(요소 상자, px)를 받는다. 프레임마다 바뀌는 것은 `transform` 뿐이다.
 
 #### 브라우저 파일을 1년 캐시 (`S2StaticResourcesConfiguration`, 지문 주소)
 

@@ -18,7 +18,8 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
   (the secret is never sent to an external QR service).
 - `s2.swipe.js` (`S2Swipe`): swipe sideways to the next/previous item — the element follows the finger, slides out past a
   threshold (or on a flick) and springs back otherwise; ignores vertical scrolls, screen-edge starts (system back gesture), inputs,
-  horizontally scrollable areas, open dialogs and text selection. Optional arrow keys.
+  horizontally scrollable areas, open dialogs and text selection. Optional arrow keys. Optional `peek`: a preview of the
+  next/previous item slides in beside the element while dragging (only `transform` changes per frame).
 - `S2Keyset` + `S2KeysetPage`: keyset (seek) pagination for infinite scroll and next/previous navigation — builds the
   where condition (mixed asc/desc keys, previous direction too), order-by list and an opaque URL-safe cursor; rows added while scrolling
   don't shift later pages and deep pages stay fast.
