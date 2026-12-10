@@ -3212,14 +3212,27 @@ export const S2Util = {
     return copied;
   },
   /**
+   * 토스트 기본값 — showToast 에 옵션을 주지 않은 항목은 이 값을 쓴다. 사이트 전체에서 한 번 바꾸면 이후 모든 토스트에 적용된다.
+   * (s2.util.js 는 모듈이라 한 페이지에서 한 번만 실행되므로, 페이지가 열릴 때 설정 코드에서 바꾼다)
+   *
+   * @type {{title: string, delay: number, bounce: boolean}}
+   * @property {string} title - 제목 (기본 '알림')
+   * @property {number} delay - 보이는 시간, 밀리초 (기본 5000)
+   * @property {boolean} bounce - 내려오며 한 번 튀는 등장 효과 (기본 true)
+   *
+   * @example
+   * S2Util.toastDefaults.bounce = false; // 사이트 전체에서 튀지 않게 — 한 번만 켜려면 showToast(…, {bounce: true})
+   */
+  toastDefaults: { title: '알림', delay: 5 * 1000, bounce: true },
+  /**
    * 사용자에게 간결한 알림 메시지(Toast)를 화면에 표시한다.
    * 토스트는 고유 ID가 부여되며, 일정 시간 후 자동으로 사라진다.
    *
    * @param {string|Node} message - 토스트 본문에 표시할 메시지. 문자열은 텍스트로 표시되며(줄바꿈은 \n), HTML 이 필요하면 Node 를 넘긴다.
    * @param {object} [option] - 토스트 설정 옵션 객체.
-   * @param {string} [option.title = '알림'] - 토스트 상단에 표시될 제목 (텍스트).
-   * @param {number} [option.delay = 5000] - 토스트가 화면에 표시될 시간(밀리초).
-   * @param {boolean} [option.bounce = true] - 내려오며 한 번 튀는 등장 효과. false 면 `s2-toast--no-bounce` 를 붙여 튀지 않고 내려온다(효과 모양은 CSS).
+   * @param {string} [option.title = toastDefaults.title] - 토스트 상단에 표시될 제목 (텍스트, 기본 '알림').
+   * @param {number} [option.delay = toastDefaults.delay] - 토스트가 화면에 표시될 시간(밀리초, 기본 5000).
+   * @param {boolean} [option.bounce = toastDefaults.bounce] - 내려오며 한 번 튀는 등장 효과(기본 true). false 면 `s2-toast--no-bounce` 를 붙여 튀지 않고 내려온다(효과 모양은 CSS).
    * @returns {void}
    *
    * @requires S2Util.uuid
@@ -3231,12 +3244,13 @@ export const S2Util = {
    */
   showToast(message, option) {
     const toastId = S2Util.uuid();
+    const settings = S2Util._toastSettings(option);
 
     const tempContainer = document.createElement('div');
     tempContainer.innerHTML = `
-            <div class="${S2Util._toastClassName(option)}" id="${toastId}">
+            <div class="${S2Util._toastClassName(settings)}" id="${toastId}">
                 <div class="flex-sty04">
-                    <strong class="ma-r10">${S2Util.escapeHtml(option && option.title ? option.title : '알림')}</strong>
+                    <strong class="ma-r10">${S2Util.escapeHtml(settings.title)}</strong>
                     <a href="#" class="fa-close close-sty02 btn-close-s2-toast" data-toast-id="${toastId}"><span class="close-btn" aria-label="닫기"></span></a>
                 </div>
                 <div class="ma-t15">
@@ -3258,17 +3272,32 @@ export const S2Util = {
       () => {
         S2Util.hideToast(toastId);
       },
-      option && !isNaN(option.delay) ? option.delay : 5 * 1000
+      settings.delay
     );
   },
   /**
-   * 토스트 요소의 클래스 — 등장 효과를 끄면(option.bounce === false) `s2-toast--no-bounce` 를 더한다.
+   * showToast 옵션에 toastDefaults 를 채운 값. 빈 제목·숫자가 아닌 시간·boolean 이 아닌 bounce 는 기본값을 쓴다(기존 호출과 같은 판정).
    *
    * @param {object} [option] - showToast 의 옵션
+   * @returns {{title: string, delay: number, bounce: boolean}}
+   */
+  _toastSettings(option) {
+    const defaults = S2Util.toastDefaults || {};
+    const given = option || {};
+    return {
+      title: given.title ? given.title : defaults.title || '알림',
+      delay: given.delay !== undefined && given.delay !== null && given.delay !== '' && !isNaN(given.delay) ? given.delay : !isNaN(defaults.delay) ? defaults.delay : 5 * 1000,
+      bounce: typeof given.bounce === 'boolean' ? given.bounce : defaults.bounce !== false
+    };
+  },
+  /**
+   * 토스트 요소의 클래스 — 등장 효과를 끄면(settings.bounce === false) `s2-toast--no-bounce` 를 더한다.
+   *
+   * @param {object} [settings] - _toastSettings 로 채운 값
    * @returns {string} 클래스 목록
    */
-  _toastClassName(option) {
-    return 's2-toast toast-sty01 no-select' + (option && option.bounce === false ? ' s2-toast--no-bounce' : '');
+  _toastClassName(settings) {
+    return 's2-toast toast-sty01 no-select' + (settings && settings.bounce === false ? ' s2-toast--no-bounce' : '');
   },
   /**
    * 토스트를 열린 창에 가려지지 않는 곳에 붙인다. 모달 `<dialog>` 는 맨 위 층(top layer)에 떠서 z-index 로는 그 막 위로 올라갈 수 없고,

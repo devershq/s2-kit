@@ -152,3 +152,19 @@ test('bounces by default and adds s2-toast--no-bounce only when bounce is false'
   assert.equal(S2Util._toastClassName({ bounce: true }), 's2-toast toast-sty01 no-select');
   assert.equal(S2Util._toastClassName({ bounce: false }), 's2-toast toast-sty01 no-select s2-toast--no-bounce');
 });
+
+test('fills toast options from toastDefaults and lets each call override them', () => {
+  const saved = { ...S2Util.toastDefaults };
+  try {
+    assert.deepEqual(S2Util._toastSettings(), { title: '알림', delay: 5000, bounce: true });
+    assert.deepEqual(S2Util._toastSettings({ title: '링크', delay: 2000, bounce: false }), { title: '링크', delay: 2000, bounce: false });
+    S2Util.toastDefaults.bounce = false;
+    S2Util.toastDefaults.delay = 3000;
+    assert.deepEqual(S2Util._toastSettings({ title: '저장' }), { title: '저장', delay: 3000, bounce: false });
+    assert.equal(S2Util._toastSettings({ bounce: true }).bounce, true);
+    assert.equal(S2Util._toastClassName(S2Util._toastSettings()), 's2-toast toast-sty01 no-select s2-toast--no-bounce');
+    assert.equal(S2Util._toastSettings({ delay: 'abc' }).delay, 3000);
+  } finally {
+    Object.assign(S2Util.toastDefaults, saved);
+  }
+});
