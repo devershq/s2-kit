@@ -145,3 +145,10 @@ test('moves the toast up into a dialog opened on top of its dialog', () => {
   open(new FakeDialog(false));
   assert.equal(toast.parentNode, top);
 });
+
+test('bounces by default and adds s2-toast--no-bounce only when bounce is false', () => {
+  assert.equal(S2Util._toastClassName(), 's2-toast toast-sty01 no-select');
+  assert.equal(S2Util._toastClassName({ delay: 2000 }), 's2-toast toast-sty01 no-select');
+  assert.equal(S2Util._toastClassName({ bounce: true }), 's2-toast toast-sty01 no-select');
+  assert.equal(S2Util._toastClassName({ bounce: false }), 's2-toast toast-sty01 no-select s2-toast--no-bounce');
+});

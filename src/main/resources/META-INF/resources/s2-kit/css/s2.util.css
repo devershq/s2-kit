@@ -112,7 +112,7 @@ html {
   z-index: 9300; /* toast: 맨 위 — 막지 않는 짧은 안내라 alert/confirm 이 떠 있어도 가리지 않게 (모달 dialog 가 열려 있으면 S2Util._placeToast 가 그 안에 넣음) */
   overflow: hidden;
   border-left: 0.3125rem solid #2f6fde;
-  animation: toast-slide-in 0.42s cubic-bezier(0.1, 1, 0.1, 1);
+  animation: toast-bounce-in 0.56s ease-out; /* 내려오며 한 번 튐 — showToast 의 bounce: false 면 아래 --no-bounce */
   transition:
     opacity 0.28s ease,
     transform 0.28s ease;
@@ -208,6 +208,41 @@ html {
   to {
     opacity: 1;
     transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* 튀지 않는 등장(showToast 의 bounce: false) */
+.s2-toast.s2-toast--no-bounce {
+  animation: toast-slide-in 0.42s cubic-bezier(0.1, 1, 0.1, 1);
+}
+
+/* 내려오며 한 번 튀는 등장(기본) — 아래로 조금 지나쳤다가 제자리로. 두 번 이상 튀면 경고처럼 보여서 한 번만 */
+@keyframes toast-bounce-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -7.5rem) scale(0.9);
+  }
+
+  55% {
+    opacity: 1;
+    transform: translate(-50%, 0.375rem) scale(1);
+    animation-timing-function: ease-in-out;
+  }
+
+  78% {
+    transform: translate(-50%, -0.125rem) scale(1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s2-toast,
+  .s2-toast.s2-toast--no-bounce {
+    animation: none;
   }
 }
 

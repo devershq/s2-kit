@@ -3219,6 +3219,7 @@ export const S2Util = {
    * @param {object} [option] - 토스트 설정 옵션 객체.
    * @param {string} [option.title = '알림'] - 토스트 상단에 표시될 제목 (텍스트).
    * @param {number} [option.delay = 5000] - 토스트가 화면에 표시될 시간(밀리초).
+   * @param {boolean} [option.bounce = true] - 내려오며 한 번 튀는 등장 효과. false 면 `s2-toast--no-bounce` 를 붙여 튀지 않고 내려온다(효과 모양은 CSS).
    * @returns {void}
    *
    * @requires S2Util.uuid
@@ -3226,13 +3227,14 @@ export const S2Util = {
    *
    * @example
    * S2Util.showToast('파일 업로드가 완료되었습니다.', {title: '성공', delay: 5000});
+   * S2Util.showToast('저장했어요', {bounce: false}); // 튀지 않고
    */
   showToast(message, option) {
     const toastId = S2Util.uuid();
 
     const tempContainer = document.createElement('div');
     tempContainer.innerHTML = `
-            <div class="s2-toast toast-sty01 no-select" id="${toastId}">
+            <div class="${S2Util._toastClassName(option)}" id="${toastId}">
                 <div class="flex-sty04">
                     <strong class="ma-r10">${S2Util.escapeHtml(option && option.title ? option.title : '알림')}</strong>
                     <a href="#" class="fa-close close-sty02 btn-close-s2-toast" data-toast-id="${toastId}"><span class="close-btn" aria-label="닫기"></span></a>
@@ -3258,6 +3260,15 @@ export const S2Util = {
       },
       option && !isNaN(option.delay) ? option.delay : 5 * 1000
     );
+  },
+  /**
+   * 토스트 요소의 클래스 — 등장 효과를 끄면(option.bounce === false) `s2-toast--no-bounce` 를 더한다.
+   *
+   * @param {object} [option] - showToast 의 옵션
+   * @returns {string} 클래스 목록
+   */
+  _toastClassName(option) {
+    return 's2-toast toast-sty01 no-select' + (option && option.bounce === false ? ' s2-toast--no-bounce' : '');
   },
   /**
    * 토스트를 열린 창에 가려지지 않는 곳에 붙인다. 모달 `<dialog>` 는 맨 위 층(top layer)에 떠서 z-index 로는 그 막 위로 올라갈 수 없고,
