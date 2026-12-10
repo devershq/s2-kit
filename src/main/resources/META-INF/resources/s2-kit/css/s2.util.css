@@ -109,8 +109,18 @@ html {
     0 1rem 2.25rem rgba(15, 23, 42, 0.22),
     0 0.25rem 0.75rem rgba(15, 23, 42, 0.12),
     0 0 0.0625rem rgba(15, 23, 42, 0.18);
-  z-index: 9100; /* toast: 로딩보다 위, alert/confirm보다 아래 */
+  z-index: 9300; /* toast: 맨 위 — 막지 않는 짧은 안내라 alert/confirm 이 떠 있어도 가리지 않게 (모달 dialog 위는 S2Util._placeToast 가 맨 위 층으로) */
   overflow: hidden;
+  /* popover 로 띄울 때 붙는 브라우저 기본 스타일(inset: 0·margin: auto·테두리 등)을 되돌린다 */
+  right: auto;
+  bottom: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  color: inherit;
   border-left: 0.3125rem solid #2f6fde;
   animation: toast-slide-in 0.42s cubic-bezier(0.1, 1, 0.1, 1);
   transition:
@@ -236,7 +246,7 @@ html {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 9200; /* alert/confirm: 로딩/toast보다 위 (최상위) */
+  z-index: 9200; /* alert/confirm: 로딩보다 위 (토스트는 그보다 위 — 9300) */
   width: 100%;
   height: 100%;
   background-color: rgba(15, 23, 42, 0.4);
