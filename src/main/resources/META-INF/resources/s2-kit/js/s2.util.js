@@ -3260,26 +3260,33 @@ export const S2Util = {
     );
   },
   /**
-   * 토스트를 맨 위 층(top layer)에 둔다 — 모달 `<dialog>` 는 맨 위 층에 떠서 z-index 로는 그 막 위로 올라갈 수 없다.
-   * popover 를 지원하면(크롬 114·사파리 17 부터) `popover="manual"` 로 띄워 어떤 창보다 위에 둔다(창을 닫아도 남은 시간 동안 보임).
-   * 지원하지 않으면 열린 모달 dialog 안에 넣는다 — 그 창을 닫으면 토스트도 함께 사라진다. 열린 창이 없으면 body 에 붙인다.
-   * popover 는 브라우저 기본 스타일(가운데 정렬·테두리 등)이 붙으므로 토스트 CSS 가 inset·margin·overflow 를 다시 정한다(s2.util.css).
+   * 토스트를 열린 창에 가려지지 않는 곳에 붙인다. 모달 `<dialog>` 는 맨 위 층(top layer)에 떠서 z-index 로는 그 막 위로 올라갈 수 없고,
+   * 창 밖의 요소는 브라우저가 누를 수 없게 막는다(inert). 그래서 모달 dialog 가 열려 있으면 그 안에 넣어 막 위에 보이고 닫기(×)도 눌리게 한다.
+   * 그 창이 닫히면 남은 시간 동안 보이도록 그다음 열린 모달 dialog(없으면 body)로 옮긴다 — 화면을 그리기 전에(MutationObserver) 옮겨 깜박이지 않고,
+   * 등장 효과는 다시 돌지 않게 끈다. 열린 창이 없으면 body 에 붙인다(알림·확인 창보다는 CSS z-index 로 위).
    *
    * @param {HTMLElement} toastElement - 붙일 토스트 요소
    * @returns {void}
    */
   _placeToast(toastElement) {
-    if (typeof toastElement.showPopover === 'function') {
-      toastElement.setAttribute('popover', 'manual');
+    const host = S2Util._topModalDialog();
+    if (!host) {
       document.body.appendChild(toastElement);
-      try {
-        toastElement.showPopover();
-      } catch (e) {
-        // 띄우지 못하면(문서에서 빠짐 등) z-index 로 보이는 기존 동작 그대로
-      }
       return;
     }
-    (S2Util._topModalDialog() || document.body).appendChild(toastElement);
+    host.appendChild(toastElement);
+    const observer = new MutationObserver(() => {
+      if (!toastElement.isConnected || toastElement.parentNode !== host) {
+        observer.disconnect();
+        return;
+      }
+      if (!host.hasAttribute('open')) {
+        observer.disconnect();
+        toastElement.style.animation = 'none';
+        S2Util._placeToast(toastElement);
+      }
+    });
+    observer.observe(host, { attributes: true, attributeFilter: ['open'] });
   },
   /**
    * 열린 모달 dialog 중 문서에서 마지막 것(없으면 null). `:modal` 을 모르는 브라우저(사파리 15.5 이하)는 열린 dialog 를 모달로 본다.
