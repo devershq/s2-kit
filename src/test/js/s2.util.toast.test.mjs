@@ -19,6 +19,7 @@ class FakeNode {
   }
   get isConnected() { return this.parentNode !== null; }
   setAttribute(name, value) { this.attrs[name] = value; }
+  contains(node) { for (let n = node; n; n = n.parentNode) if (n === this) return true; return false; }
   hasAttribute(name) { return name in this.attrs; }
   removeAttribute(name) { delete this.attrs[name]; }
 }
@@ -46,19 +47,25 @@ const open = (dialog) => { dialogs.push(dialog); dialog.attrs.open = ''; notify(
 const root = new FakeNode('html');
 const body = new FakeNode('body');
 let dialogs = [];
+let toasts = [];
 globalThis.Node = FakeNode;
 globalThis.document = {
   body,
   documentElement: root,
   createElement: (tag) => new FakeNode(tag),
-  querySelectorAll: (selector) => (selector === 'dialog[open]' ? dialogs.filter((d) => d.hasAttribute('open')) : []),
+  activeElement: null,
+  querySelectorAll: (selector) => {
+    if (selector === 'dialog[open]') return dialogs.filter((d) => d.hasAttribute('open'));
+    if (selector === '.s2-toast') return toasts;
+    return [];
+  },
   addEventListener: () => {},
   removeEventListener: () => {}
 };
 
 const { S2Util } = await import('../../main/resources/META-INF/resources/s2-kit/js/s2.util.js');
 
-const reset = (list) => { body.children = []; dialogs = list; observers.length = 0; };
+const reset = (list) => { body.children = []; dialogs = list; observers.length = 0; toasts = []; document.activeElement = null; };
 
 test('appends the toast to body when no modal dialog is open', () => {
   reset([new FakeDialog(false)]);
@@ -167,4 +174,32 @@ test('fills toast options from toastDefaults and lets each call override them', 
   } finally {
     Object.assign(S2Util.toastDefaults, saved);
   }
+});
+
+test('picks the modal dialog holding focus as the top one, even if it comes first in the document', () => {
+  const top = new FakeDialog(true);
+  const under = new FakeDialog(true);
+  reset([top, under]);
+  const button = new FakeNode('button');
+  top.appendChild(button);
+  document.activeElement = button;
+  const toast = new FakeNode('div');
+  S2Util._placeToast(toast);
+  assert.equal(toast.parentNode, top);
+});
+
+test('hideToast stops watching dialogs for that toast', () => {
+  reset([]);
+  const toast = new FakeNode('div');
+  toast.id = 't1';
+  toast.classList = { add: () => {} };
+  toast.addEventListener = () => {};
+  toast.remove = () => {};
+  S2Util._placeToast(toast);
+  toasts = [toast];
+  assert.equal(observers[0].target, root);
+  S2Util.hideToast('t1');
+  assert.equal(observers[0].target, null);
+  open(new FakeDialog(true));
+  assert.equal(toast.parentNode, body);
 });

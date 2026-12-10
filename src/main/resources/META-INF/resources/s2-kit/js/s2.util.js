@@ -209,6 +209,9 @@ const JOSA_RULES = (() => {
   return Object.freeze(rules);
 })();
 
+/** 토스트마다 창 열림·닫힘을 지켜보는 MutationObserver(S2Util._placeToast) — 토스트를 지울 때(hideToast) 끊는다 */
+const TOAST_OBSERVERS = new WeakMap();
+
 export const S2Util = {
   _JOSA_RULES: JOSA_RULES,
 
@@ -3276,18 +3279,21 @@ export const S2Util = {
     );
   },
   /**
-   * showToast 옵션에 toastDefaults 를 채운 값. 빈 제목·숫자가 아닌 시간·boolean 이 아닌 bounce 는 기본값을 쓴다(기존 호출과 같은 판정).
+   * showToast 옵션에 toastDefaults 를 채운 값. 항목마다 옵션 → toastDefaults → 내장 기본값 순으로, 쓸 수 있는 첫 값을 고른다
+   * (제목은 빈 문자열이 아닌 것, 시간은 숫자로 읽히는 것 — null·빈 문자열은 0 이 되어 바로 사라지므로 빼고, bounce 는 boolean).
    *
    * @param {object} [option] - showToast 의 옵션
    * @returns {{title: string, delay: number, bounce: boolean}}
    */
   _toastSettings(option) {
-    const defaults = S2Util.toastDefaults || {};
     const given = option || {};
+    const defaults = S2Util.toastDefaults || {};
+    const isDelay = (value) => value !== undefined && value !== null && value !== '' && !isNaN(value);
+    const pick = (ok, ...values) => values.find(ok);
     return {
-      title: given.title ? given.title : defaults.title || '알림',
-      delay: given.delay !== undefined && given.delay !== null && given.delay !== '' && !isNaN(given.delay) ? given.delay : !isNaN(defaults.delay) ? defaults.delay : 5 * 1000,
-      bounce: typeof given.bounce === 'boolean' ? given.bounce : defaults.bounce !== false
+      title: pick((value) => !!value, given.title, defaults.title, '알림'),
+      delay: pick(isDelay, given.delay, defaults.delay, 5 * 1000),
+      bounce: pick((value) => typeof value === 'boolean', given.bounce, defaults.bounce, true)
     };
   },
   /**
@@ -3303,7 +3309,7 @@ export const S2Util = {
    * 토스트를 열린 창에 가려지지 않는 곳에 붙인다. 모달 `<dialog>` 는 맨 위 층(top layer)에 떠서 z-index 로는 그 막 위로 올라갈 수 없고,
    * 창 밖의 요소는 브라우저가 누를 수 없게 막는다(inert). 그래서 모달 dialog 가 열려 있으면 그 안에 넣어 막 위에 보이고 닫기(×)도 눌리게 한다.
    * 토스트가 떠 있는 동안 창이 열리거나 닫히면(dialog 의 open 속성 변화) 그때 맨 위 모달 dialog(없으면 body)로 옮긴다 —
-   * 화면을 그리기 전에(MutationObserver) 옮겨 깜박이지 않고, 등장 효과는 다시 돌지 않게 끈다. 토스트가 없어지면 지켜보기를 멈춘다.
+   * 화면을 그리기 전에(MutationObserver) 옮겨 깜박이지 않고, 등장 효과는 다시 돌지 않게 끈다. 지켜보기는 hideToast 가 끊는다(지우지 않고 떼어 낸 토스트는 다음 변화 때 끊김).
    * 열린 창이 없으면 body 에 붙인다(알림·확인 창보다는 CSS z-index 로 위).
    *
    * @param {HTMLElement} toastElement - 붙일 토스트 요소
@@ -3313,7 +3319,7 @@ export const S2Util = {
     (S2Util._topModalDialog() || document.body).appendChild(toastElement);
     const observer = new MutationObserver(() => {
       if (!toastElement.isConnected) {
-        observer.disconnect();
+        S2Util._unwatchToast(toastElement);
         return;
       }
       const host = S2Util._topModalDialog() || document.body;
@@ -3323,26 +3329,40 @@ export const S2Util = {
       }
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['open'], subtree: true });
+    TOAST_OBSERVERS.set(toastElement, observer);
   },
   /**
-   * 열린 모달 dialog 중 문서에서 마지막 것(없으면 null). `:modal` 을 모르는 브라우저(사파리 15.5 이하)는 열린 dialog 를 모달로 본다.
+   * 토스트의 창 지켜보기를 끊는다(사라지기 시작하면 더 옮길 일이 없다).
+   *
+   * @param {HTMLElement} toastElement - 토스트 요소
+   * @returns {void}
+   */
+  _unwatchToast(toastElement) {
+    const observer = TOAST_OBSERVERS.get(toastElement);
+    if (observer) {
+      observer.disconnect();
+      TOAST_OBSERVERS.delete(toastElement);
+    }
+  },
+  /**
+   * 맨 위 모달 dialog(없으면 null). 맨 위는 나중에 연 창인데 그 순서는 문서에서 알 수 없어서, 포커스가 들어 있는 모달 dialog 를 먼저 고른다
+   * (showModal 은 포커스를 그 창 안으로 옮기고, 아래 창은 누를 수 없게 막힌다). 그런 창이 없으면 문서에서 마지막 모달 dialog.
+   * `:modal` 을 모르는 브라우저(사파리 15.5 이하)는 열린 dialog 를 모달로 본다.
    *
    * @returns {HTMLDialogElement|null}
    */
   _topModalDialog() {
-    const open = document.querySelectorAll('dialog[open]');
-    for (let i = open.length - 1; i >= 0; i--) {
-      let modal = true;
+    const isModal = (dialog) => {
       try {
-        modal = open[i].matches(':modal');
+        return dialog.matches(':modal');
       } catch (e) {
-        modal = true;
+        return true;
       }
-      if (modal) {
-        return open[i];
-      }
-    }
-    return null;
+    };
+    const modals = Array.prototype.filter.call(document.querySelectorAll('dialog[open]'), isModal);
+    const active = document.activeElement;
+    const focused = active ? modals.find((dialog) => dialog.contains(active)) : null;
+    return focused || modals[modals.length - 1] || null;
   },
   /**
    * 지정된 ID를 가진 토스트 알림 또는 모든 토스트 알림을 화면에서 숨기고 DOM에서 제거한다.
@@ -3363,6 +3383,7 @@ export const S2Util = {
     if (toastList) {
       for (const toast of toastList) {
         if (toast && (!toastId || toast.id === toastId)) {
+          S2Util._unwatchToast(toast);
           toast.classList.add('fade-out');
           toast.addEventListener(
             'transitionend',
