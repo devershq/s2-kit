@@ -1,4 +1,4 @@
-// S2Util._placeToast — 열린 모달 dialog 가 있으면 그 안에(막 위에 보이고 × 가 눌리게), 그 창이 닫히면 다음 모달 dialog 나 body 로 옮긴다. DOM 은 최소 흉내로 둔다
+// S2Util._placeToast — 열린 모달 dialog 가 있으면 그 안에(막 위에 보이고 × 가 눌리게), 떠 있는 동안 창이 열리고 닫히면 맨 위 모달 dialog 나 body 로 옮긴다. DOM 은 최소 흉내로 둔다
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -34,19 +34,22 @@ class FakeDialog extends FakeNode {
 const observers = [];
 globalThis.MutationObserver = class {
   constructor(callback) { this.callback = callback; this.target = null; observers.push(this); }
-  observe(target) { this.target = target; }
+  observe(target, options) { this.target = target; this.options = options; }
   disconnect() { this.target = null; }
 };
-/** dialog 를 닫고(open 속성을 빼고) 그 dialog 를 지켜보던 observer 에 알린다 */
-const close = (dialog) => {
-  dialog.removeAttribute('open');
-  observers.filter((o) => o.target === dialog).forEach((o) => o.callback([]));
-};
+/** open 속성이 바뀌었다고 문서를 지켜보는 observer 에 알린다 */
+const notify = () => observers.filter((o) => o.target === root).forEach((o) => o.callback([]));
+/** dialog 를 닫는다(open 속성을 뺌) */
+const close = (dialog) => { dialog.removeAttribute('open'); notify(); };
+/** 모달 dialog 를 새로 연다 */
+const open = (dialog) => { dialogs.push(dialog); dialog.attrs.open = ''; notify(); };
+const root = new FakeNode('html');
 const body = new FakeNode('body');
 let dialogs = [];
 globalThis.Node = FakeNode;
 globalThis.document = {
   body,
+  documentElement: root,
   createElement: (tag) => new FakeNode(tag),
   querySelectorAll: (selector) => (selector === 'dialog[open]' ? dialogs.filter((d) => d.hasAttribute('open')) : []),
   addEventListener: () => {},
@@ -62,7 +65,8 @@ test('appends the toast to body when no modal dialog is open', () => {
   const toast = new FakeNode('div');
   S2Util._placeToast(toast);
   assert.equal(toast.parentNode, body);
-  assert.equal(observers.length, 0);
+  assert.equal(observers[0].target, root);
+  assert.deepEqual(observers[0].options, { attributes: true, attributeFilter: ['open'], subtree: true });
 });
 
 test('puts the toast in the last open modal dialog so it shows above the backdrop and stays clickable', () => {
@@ -90,7 +94,7 @@ test('moves the toast to body without replaying the animation when its dialog cl
   close(sheet);
   assert.equal(toast.parentNode, body);
   assert.equal(toast.style.animation, 'none');
-  assert.equal(observers[0].target, null);
+  assert.equal(observers[0].target, root); // 토스트가 남아 있는 동안은 계속 지켜본다
 });
 
 test('moves the toast to the dialog below when the top dialog closes', () => {
@@ -116,4 +120,28 @@ test('stops watching when the toast is gone before the dialog closes', () => {
   close(sheet);
   assert.equal(toast.parentNode, null);
   assert.equal(observers[0].target, null);
+});
+
+test('moves a toast already on body into a modal dialog opened later, and back when it closes', () => {
+  reset([]);
+  const toast = new FakeNode('div');
+  S2Util._placeToast(toast);
+  const sheet = new FakeDialog(true);
+  open(sheet);
+  assert.equal(toast.parentNode, sheet);
+  assert.equal(toast.style.animation, 'none');
+  close(sheet);
+  assert.equal(toast.parentNode, body);
+});
+
+test('moves the toast up into a dialog opened on top of its dialog', () => {
+  const under = new FakeDialog(true);
+  reset([under]);
+  const toast = new FakeNode('div');
+  S2Util._placeToast(toast);
+  const top = new FakeDialog(true);
+  open(top);
+  assert.equal(toast.parentNode, top);
+  open(new FakeDialog(false));
+  assert.equal(toast.parentNode, top);
 });
