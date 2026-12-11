@@ -67,3 +67,18 @@ test('confirm accepts a callback and options together', async () => {
   assert.equal(await result, true);
   assert.equal(called, true);
 });
+
+test('closing waits for the close animation the stylesheet gives, but the result does not', async () => {
+  globalThis.getComputedStyle = () => ({ animationName: 's2-dialog-fade-out' });
+  try {
+    const result = S2Util.confirm('지울까요?');
+    const box = body.children.find((c) => c.id === 'confirm');
+    body.find('confirm-button2').handlers.click();
+    assert.equal(await result, true);              // 결과는 곧바로
+    assert.ok(body.children.includes(box));         // 사라지는 동안은 남아 있다
+    box.handlers.animationend();
+    assert.ok(!body.children.includes(box));
+  } finally {
+    delete globalThis.getComputedStyle;
+  }
+});

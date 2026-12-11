@@ -292,8 +292,48 @@ html {
   justify-content: center;
 }
 
+#alert.s2,
+#confirm.s2 {
+  animation: s2-dialog-fade-in 160ms ease-out;
+}
+
+/* 닫을 때(S2Util._dismissDialog 가 .s2-closing 을 붙이고 움직임이 끝나면 지움) — 서서히 사라지고, 그동안은 누르지 못함 */
+#alert.s2.s2-closing,
+#confirm.s2.s2-closing {
+  animation: s2-dialog-fade-out 140ms ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes s2-dialog-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes s2-dialog-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 상자는 제자리에서 살짝 커지며 나타난다(아래에서 올라오면 끌어내려 닫는 시트처럼 보임) */
+@keyframes s2-dialog-pop-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #alert.s2,
+  #confirm.s2,
+  #alert.s2 > div,
+  #confirm.s2 > div,
+  #alert.s2.s2-closing,
+  #confirm.s2.s2-closing {
+    animation: none;
+  }
+}
+
 #alert.s2 > div,
 #confirm.s2 > div {
+  animation: s2-dialog-pop-in 160ms ease-out;
   background-color: #fff;
   padding: 1.5rem 1.75rem;
   border-radius: 0.75rem;

@@ -2882,6 +2882,37 @@ export const S2Util = {
    *   console.log('알림 확인!');
    * });
    */
+  /**
+   * Removes an alert/confirm window. If the stylesheet gives {@code .s2-closing} an animation (fade-out etc.) it is removed
+   * when that ends, otherwise at once. Callbacks and promises do not wait for it.
+   * <p><b>[한국어 설명]</b></p>
+   * 알림·확인 창을 지운다. CSS 가 {@code .s2-closing} 에 움직임(서서히 사라지기 등)을 정했으면 끝난 뒤, 없으면 곧바로 지운다.
+   * 콜백·Promise 는 기다리지 않는다(부른 쪽이 곧바로 이어 가게). 닫히는 동안은 다시 누르지 못하게 CSS 가 pointer-events 를 끈다.
+   *
+   * @param {HTMLElement} el - 지울 창(#alert·#confirm)
+   */
+  _dismissDialog(el) {
+    if (typeof getComputedStyle !== 'function' || !el.classList) {
+      el.remove();
+      return;
+    }
+    el.classList.add('s2-closing');
+    const name = getComputedStyle(el).animationName;
+    if (!name || name === 'none') {
+      el.remove();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        el.remove();
+      }
+    };
+    el.addEventListener('animationend', finish, { once: true });
+    setTimeout(finish, 400); // 움직임이 끝났다는 알림이 오지 않아도(창이 가려짐 등) 남지 않게
+  },
+
   alert(message, callback) {
     return new Promise((resolve) => {
       const alertDiv = document.createElement('div');
@@ -2913,7 +2944,7 @@ export const S2Util = {
         }
         settled = true;
         document.removeEventListener('keydown', handleAlertKeydown, true);
-        alertDiv.remove();
+        S2Util._dismissDialog(alertDiv);
         if (typeof callback === 'function') {
           callback();
         }
@@ -3039,7 +3070,7 @@ export const S2Util = {
         }
         settled = true;
         document.removeEventListener('keydown', handleConfirmKeydown, true);
-        confirmDiv.remove();
+        S2Util._dismissDialog(confirmDiv);
         if (confirmed && typeof callback === 'function') {
           callback();
         }
