@@ -526,6 +526,19 @@ switch (sender.send(endpoint, p256dh, auth, json, Duration.ofHours(24))) {
 }
 ```
 
+To turn it on from a page, `S2Push.ensure` does permission dialog → subscribe → save on the server → resulting state in one call.
+Call it from a click handler and turn things on only when the result is `'on'`. Once the user blocks notifications (`'denied'`)
+the site cannot ask again — the browser refuses without a dialog — so point them to the browser's site settings
+(lock icon in the address bar → allow notifications; iPhone home screen apps: Settings → Notifications).
+
+```js
+const result = await S2Push.ensure('/sw.js', vapidPublicKey, {
+  onSubscribe: (subscription) => fetch('/api/push/subscription', { method: 'POST', body: JSON.stringify(subscription), … })
+});
+if (result === 'on') turnOn();                         // 'prompt' (dialog closed): leave it
+else if (result !== 'prompt') showHowToAllow(result);  // 'denied', 'needs-install' (iPhone: add to home screen), 'unsupported'
+```
+
 ---
 
 ## ⚙️ Requirements

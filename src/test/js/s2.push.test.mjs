@@ -99,6 +99,31 @@ test('a subscription made with another server key is replaced', async () => {
   assert.equal(json.endpoint, 'https://push.example/new');
 });
 
+test('ensure asks, saves the subscription and tells the result — only on means it can receive', async () => {
+  const saved = [];
+  const onSubscribe = async (sub) => { saved.push(sub.endpoint); };
+  let calls = fakeBrowser({ permission: 'default', ask: 'granted' });
+  assert.equal(await S2Push.ensure('/sw.js', VAPID, { onSubscribe }), 'on');
+  assert.deepEqual(saved, ['https://push.example/new']);
+  assert.equal(calls.requestPermission, 1);
+
+  calls = fakeBrowser({ permission: 'default', ask: 'denied' });                  // 권한 창에서 막음
+  assert.equal(await S2Push.ensure('/sw.js', VAPID, { onSubscribe }), 'denied');
+  assert.equal(calls.subscribe, 0);
+
+  calls = fakeBrowser({ permission: 'default', ask: 'default' });                 // 권한 창을 그냥 닫음
+  assert.equal(await S2Push.ensure('/sw.js', VAPID, { onSubscribe }), 'prompt');
+  assert.equal(calls.subscribe, 0);
+
+  calls = fakeBrowser({ permission: 'denied' });                                   // 이미 막아 둠 — 다시 묻지 않는다(물을 수 없음)
+  assert.equal(await S2Push.ensure('/sw.js', VAPID, { onSubscribe }), 'denied');
+  assert.equal(calls.requestPermission, 0);
+
+  fakeBrowser({ push: false });                                                     // 받을 수 없는 브라우저
+  assert.equal(await S2Push.ensure('/sw.js', VAPID, { onSubscribe }), 'unsupported');
+  assert.deepEqual(saved, ['https://push.example/new']);                           // 저장은 허용했을 때 한 번뿐
+});
+
 test('unsubscribe returns the removed endpoint', async () => {
   let removed = false;
   fakeBrowser({ permission: 'granted', subscription: { endpoint: 'https://push.example/1', unsubscribe: async () => { removed = true; } } });

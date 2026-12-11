@@ -10,6 +10,7 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 
 ### Added
 
+- `S2Push.ensure`: permission dialog (only when needed, right after the click) → subscribe → `onSubscribe` (save on the server) → resulting state in one call. Turn on only for `'on'`; documents that a blocked permission cannot be asked again by the site.
 - `S2Swipe.attach` `onDrag` (called on every move with the share of the width moved — while dragging, going back and sliding out; for moving another element, such as a tab indicator, with the finger)
   and the returned `restore()` (after a swipe, put the element back at once when the content changed in place, such as a swapped list), and `area` (take the gesture over a wider element than the one that moves, such as the tabs and the space below a list).
 - `S2RateLimiter`: in-memory per-key request rate limiter (member id, IP, e-mail …) on Bucket4j token buckets (add `bucket4j_jdk17-core`) —

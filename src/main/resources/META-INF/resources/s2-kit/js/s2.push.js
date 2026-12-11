@@ -34,8 +34,11 @@
  *     import { S2Push } from '/s2-kit/js/s2.push.js';
  *     const state = await S2Push.state('/sw.js');           // 'on' | 'off' | 'prompt' | 'denied' | 'needs-install' | 'unsupported'
  *     button.onclick = async () => {
- *       const subscription = await S2Push.subscribe('/sw.js', vapidPublicKey); // 권한 창 → 구독
- *       if (subscription) await fetch('/api/push/subscription', { method: 'POST', body: JSON.stringify(subscription), … });
+ *       // 권한 창 → 구독 → 서버 저장 → 결과 상태. 'on' 일 때만 켜고, 막혔으면 허용 방법을 보여 준다
+ *       const result = await S2Push.ensure('/sw.js', vapidPublicKey, {
+ *         onSubscribe: (subscription) => fetch('/api/push/subscription', { method: 'POST', body: JSON.stringify(subscription), … })
+ *       });
+ *       if (result === 'on') turnOn(); else if (result !== 'prompt') showHowToAllow(result);
  *     };
  * </script>
  */
@@ -180,6 +183,38 @@ export const S2Push = {
       subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     }
     return subscription.toJSON();
+  },
+
+  /**
+   * Makes this browser able to receive: asks for permission if needed (call it from a click handler), subscribes,
+   * hands the subscription to {@code onSubscribe} (save it on the server) and returns the resulting {@link S2Push.state}.
+   * Turn things on only when the result is {@code 'on'}; for {@code 'denied'}, {@code 'needs-install'} and {@code 'unsupported'}
+   * show how to allow notifications, and for {@code 'prompt'} (the dialog was closed) do nothing.
+   * Once the user has blocked notifications the site cannot ask again — the browser answers {@code 'denied'} without a dialog,
+   * so only the browser's site settings can change it.
+   * <p><b>[한국어 설명]</b></p>
+   * 이 브라우저가 알림을 받을 수 있게 한다 — 필요하면 권한 창을 띄우고(<b>클릭 처리 안에서 부른다</b>) 구독한 뒤,
+   * 구독을 {@code onSubscribe} 에 넘기고(서버에 저장) 결과 {@link S2Push.state} 를 돌려준다.
+   * 결과가 {@code 'on'} 일 때만 켜고, {@code 'denied'}·{@code 'needs-install'}·{@code 'unsupported'} 면 허용하는 방법을 안내하고,
+   * {@code 'prompt'}(권한 창을 그냥 닫음)면 아무것도 하지 않는다.
+   * 사용자가 한 번 막으면 사이트는 다시 물을 수 없다 — 브라우저가 창 없이 곧바로 {@code 'denied'} 로 답하므로 브라우저의 사이트 설정에서만 바꿀 수 있다.
+   * 이미 받는 중이어도 구독을 다시 넘긴다(서버 저장은 같은 값이면 그대로 두게 만든다).
+   *
+   * @param {string} swUrl - 서비스 워커 주소
+   * @param {string} vapidPublicKey - 서버의 VAPID 공개 키
+   * @param {{onSubscribe?: (subscription: PushSubscriptionJSON) => (void|Promise<void>)}} [options] - 구독을 서버에 저장하는 함수
+   * @returns {Promise<'on'|'off'|'prompt'|'denied'|'needs-install'|'unsupported'>}
+   */
+  async ensure(swUrl, vapidPublicKey, options) {
+    // 권한 창은 누른 직후에 띄워야 한다 — 그 앞에 기다리는 일을 두지 않는다(사파리는 await 뒤의 요청을 막을 수 있음)
+    if (!S2Push.isSupported() || Notification.permission === 'denied') {
+      return S2Push.state(swUrl);
+    }
+    const subscription = await S2Push.subscribe(swUrl, vapidPublicKey);
+    if (subscription && options && typeof options.onSubscribe === 'function') {
+      await options.onSubscribe(subscription);
+    }
+    return S2Push.state(swUrl);
   },
 
   /**

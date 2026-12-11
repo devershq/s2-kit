@@ -518,6 +518,18 @@ switch (sender.send(endpoint, p256dh, auth, json, Duration.ofHours(24))) {
 }
 ```
 
+화면에서 켤 때는 `S2Push.ensure` 가 권한 창 → 구독 → 서버 저장 → 결과 상태를 한 번에 처리합니다. 버튼 클릭 처리 안에서 부르고, 결과가 `'on'` 일 때만 켭니다.
+사용자가 한 번 막으면(`'denied'`) 사이트는 다시 물을 수 없습니다 — 브라우저가 창 없이 곧바로 거절하므로 브라우저의 사이트 설정(주소창 자물쇠 → 알림 허용,
+아이폰 홈 화면 앱은 설정 → 알림)에서 바꾸도록 안내합니다.
+
+```js
+const result = await S2Push.ensure('/sw.js', vapidPublicKey, {
+  onSubscribe: (subscription) => fetch('/api/push/subscription', { method: 'POST', body: JSON.stringify(subscription), … })
+});
+if (result === 'on') turnOn();                         // 'prompt'(창을 그냥 닫음)면 그대로
+else if (result !== 'prompt') showHowToAllow(result);  // 'denied'·'needs-install'(아이폰 홈 화면에 추가)·'unsupported'
+```
+
 ---
 
 ## ⚙️ 요구사항 (Requirements)
