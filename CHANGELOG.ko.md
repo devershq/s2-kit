@@ -10,6 +10,8 @@
 
 ### 추가
 
+- `S2RateLimiter`: 키(회원 번호·IP·이메일 등)마다 요청 수를 제한하는 메모리 방식 제한기(Bucket4j 토큰 버킷, `bucket4j_jdk17-core` 를 추가해 씀) —
+  제한 여러 개를 함께(순간 몰림 + 평균), 요청마다 잠금 없음, 쓰지 않는 키는 지우고 키가 몰려도 `maxKeys` 아래로 메모리를 지킴, `Retry-After` 용 대기 초.
 - `S2Util.showToast` 종류 옵션 `type`(`info` 기본·`success`·`warning`·`error`): `info` 가 아니면 `s2-toast--<종류>` 클래스(기본 CSS 는 왼쪽 띠 색), 화면 읽기 프로그램에는 `warning`·`error` 가 바로 끼어들어 읽히고(`role="alert"`) 나머지는 `role="status"`.
 - `S2StaticResourcesConfiguration` + `S2StaticResources`: Spring MVC 앱에서 s2-kit·s2-util 브라우저 파일을 내용 지문이 들어간 주소(`/s2-kit/<지문>/…`)로도 내보내고 1년(`immutable`) 캐시 —
   지문은 앱 시작 때 파일 내용으로 계산(주소를 손으로 바꿀 일 없음), 예전 주소는 `no-cache` 로 그대로, 모르는 지문은 404 + `no-store`, 로컬 소스 빌드·DevTools 는 `no-cache`.

@@ -64,7 +64,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
   업로드를 백그라운드에서 보내고, 실패하면 멈춘 곳부터 이어서 다시 시도
 - **📄 페이징** — 목록/검색 UI를 위한 `S2PaginationInfo`, `S2PaginationTag`, `S2SearchVO`, 무한 스크롤용 키셋 페이지 처리(`S2Keyset`) 제공
 - **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`, `S2RestApiUtil`
-- **🔧 범용 헬퍼** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
+- **🔧 범용 헬퍼** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ 자료구조** — `S2LruMap` (`LinkedHashMap` 기반 LRU 캐시)
 - **📑 PDF 후처리** — `S2PdfUtil`: 텍스트·쪽 번호·이미지·QR 스탬프, 워터마크, PDF·이미지 병합, 쪽 수 조회와 쪽 이미지 변환 (Apache PDFBox, 선택)
 - **💬 사용자용 문구** — 사용자에게 보일 수 있는 실패는 메시지 키를 담아 요청 언어(영어·한국어)로 보여 줌
@@ -126,6 +126,9 @@ dependencies {
 
     // [선택] PDF 스탬프·쪽 번호·병합 (S2PdfUtil)
     // implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+
+    // [선택] 요청 횟수 제한 (S2RateLimiter)
+    // implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
 
     // [선택] 서버/클라이언트 통합 검증 기능이 필요한 경우
     implementation 'io.github.devers2:s2-validator:2.2.1'
@@ -560,12 +563,31 @@ dependencies {
     implementation 'jakarta.servlet.jsp:jakarta.servlet.jsp-api:4.0.0'
     implementation 'org.aspectj:aspectjweaver:1.9.27'
     implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+    implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
     implementation 'software.amazon.awssdk:s3:2.59.16'
     implementation 'software.amazon.awssdk:url-connection-client:2.59.16'
 }
 ```
 
 [//]: # 'S2_DEPS_INFO_END'
+
+#### 요청 횟수 제한 (`S2RateLimiter`)
+
+키(회원 번호·클라이언트 IP·이메일 주소 등)마다 토큰 버킷으로 요청 수를 제한한다(Bucket4j). 요청마다 잠금이 없고, 메모리는 일정 이상 늘지 않는다(쓰지 않는 키는 지우고,
+서로 다른 키가 몰려도 `maxKeys` 아래). 횟수는 서버마다 따로 세므로 남용을 거르는 데 쓰고, 서버를 가로질러 정확해야 하는 제한은 공유 저장소에서 센다.
+`com.bucket4j:bucket4j_jdk17-core` 를 추가해야 쓸 수 있다.
+
+```java
+S2RateLimiter pages = S2RateLimiter.builder()
+        .limit(40, Duration.ofSeconds(10))   // 순간 몰림
+        .limit(120, Duration.ofMinutes(1))   // 평균
+        .build();
+S2RateLimiter.Result result = pages.tryAcquire(clientIp);
+if (!result.allowed()) {
+    response.setHeader("Retry-After", String.valueOf(result.retryAfterSeconds()));
+    response.sendError(429);
+}
+```
 
 #### 2단계 인증 (`S2Totp`)
 

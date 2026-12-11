@@ -24,6 +24,7 @@ lz4 = "1.15.0"
 sshd = "2.20.1"
 twelvemonkeys = "3.15.2"
 pdfbox = "3.0.8"
+bucket4j = "8.23.0"
 uuid-creator = "6.1.1"
 jsoup = "1.24.1"
 aws-sdk = "2.59.16"
@@ -73,6 +74,7 @@ jakarta-servlet-jsp = { group = "jakarta.servlet.jsp", name = "jakarta.servlet.j
 # Testing
 imageio-webp = { group = "com.twelvemonkeys.imageio", name = "imageio-webp", version.ref = "twelvemonkeys" }
 pdfbox = { group = "org.apache.pdfbox", name = "pdfbox", version.ref = "pdfbox" }
+bucket4j-core = { group = "com.bucket4j", name = "bucket4j_jdk17-core", version.ref = "bucket4j" }
 aws-s3 = { group = "software.amazon.awssdk", name = "s3", version.ref = "aws-sdk" }
 aws-url-connection-client = { group = "software.amazon.awssdk", name = "url-connection-client", version.ref = "aws-sdk" }
 testcontainers-junit-jupiter = { group = "org.testcontainers", name = "testcontainers-junit-jupiter", version.ref = "testcontainers" }

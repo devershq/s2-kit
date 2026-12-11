@@ -65,7 +65,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
   `S2UploadQueue` sends bulk and large uploads in the background with retries that resume
 - **📄 Pagination** — Ready-to-use `S2PaginationInfo`, `S2PaginationTag`, and `S2SearchVO` for list/search UIs, plus keyset pagination (`S2Keyset`) for infinite scroll
 - **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver`, `S2RestApiUtil` for Spring-based apps
-- **🔧 General Helpers** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
+- **🔧 General Helpers** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ Data Structures** — `S2LruMap` (LRU cache backed by `LinkedHashMap`)
 - **📑 PDF Post-processing** — `S2PdfUtil`: text, page number, image and QR stamps, watermarks, PDF and image merging, page count and page images (Apache PDFBox, optional)
 - **💬 Messages for Users** — failures a user may see carry a message key, shown in the request's language (English, Korean)
@@ -127,6 +127,9 @@ dependencies {
 
     // [Optional] PDF stamps, page numbers and merging (S2PdfUtil)
     // implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+
+    // [Optional] Request rate limiting (S2RateLimiter)
+    // implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
 
     // [Optional] Server & Client Unified Validation
     implementation 'io.github.devers2:s2-validator:2.2.1'
@@ -568,12 +571,31 @@ dependencies {
     implementation 'jakarta.servlet.jsp:jakarta.servlet.jsp-api:4.0.0'
     implementation 'org.aspectj:aspectjweaver:1.9.27'
     implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+    implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
     implementation 'software.amazon.awssdk:s3:2.59.16'
     implementation 'software.amazon.awssdk:url-connection-client:2.59.16'
 }
 ```
 
 [//]: # 'S2_DEPS_INFO_END'
+
+#### Request rate limiting (`S2RateLimiter`)
+
+Per-key token buckets (member id, client IP, e-mail address …) built on Bucket4j — lock-free per request, bounded memory (idle keys are dropped,
+a flood of distinct keys stays under `maxKeys`). Counts are kept per server, so use it for abuse protection and keep limits that must be exact across servers in a shared store.
+Add `com.bucket4j:bucket4j_jdk17-core` to use it.
+
+```java
+S2RateLimiter pages = S2RateLimiter.builder()
+        .limit(40, Duration.ofSeconds(10))   // burst
+        .limit(120, Duration.ofMinutes(1))   // sustained
+        .build();
+S2RateLimiter.Result result = pages.tryAcquire(clientIp);
+if (!result.allowed()) {
+    response.setHeader("Retry-After", String.valueOf(result.retryAfterSeconds()));
+    response.sendError(429);
+}
+```
 
 #### Two-factor authentication (`S2Totp`)
 

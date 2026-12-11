@@ -10,6 +10,8 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 
 ### Added
 
+- `S2RateLimiter`: in-memory per-key request rate limiter (member id, IP, e-mail …) on Bucket4j token buckets (add `bucket4j_jdk17-core`) —
+  several limits together (burst + sustained), lock-free per request, idle keys dropped and memory kept under `maxKeys` even when keys flood in, wait seconds for `Retry-After`.
 - `S2Util.showToast` `type` option (`info` default, `success`, `warning`, `error`): adds `s2-toast--<type>` unless `info` (the default CSS colors the left bar); `warning`/`error` toasts interrupt screen readers (`role="alert"`), others use `role="status"`.
 - `S2StaticResourcesConfiguration` + `S2StaticResources`: in Spring MVC applications, serves the s2-kit and s2-util browser files under a content-fingerprinted path (`/s2-kit/<fingerprint>/…`) cached for a year (`immutable`) —
   the fingerprint is computed from the file contents at startup (no manual path changes), the old path stays with `no-cache`, an unknown fingerprint gets 404 with `no-store`, and local source builds or DevTools get `no-cache`.

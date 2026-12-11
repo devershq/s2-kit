@@ -335,6 +335,7 @@ dependencies {
     compileOnly(libs.aspectj.weaver)
     // Apache PDFBox 3.x (Apache 2.0): S2PdfUtil 스탬프·쪽 번호·PDF 병합. 사용자가 직접 추가 (S2PdfUtil 첫 사용 시 안내)
     compileOnly(libs.pdfbox)
+    compileOnly(libs.bucket4j.core) // S2RateLimiter — 쓰는 앱이 추가
     // AWS SDK S3 (Apache 2.0): S2S3FileManagerImpl — AWS S3 와 S3 호환 저장소(Oracle·R2·MinIO 등). 사용자가 직접 추가 (첫 사용 시 안내)
     compileOnly(libs.aws.s3)
     compileOnly(libs.aws.url.connection.client)
@@ -348,6 +349,7 @@ dependencies {
     testRuntimeOnly(libs.junit.jupiter.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.s2.core)
+    testImplementation(libs.bucket4j.core) // S2RateLimiter 시험
     testImplementation(libs.jakarta.servlet.api) // S2PaginationTag 시험 (TagSupport)
     testImplementation(libs.jakarta.servlet.jsp)
     testImplementation(libs.spring6.context) // S2AnnotationResolver, S2RestApiUtil 시험
