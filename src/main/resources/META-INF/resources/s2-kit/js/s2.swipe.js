@@ -222,6 +222,8 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * @param {boolean} [options.immediate] 효과를 기다리지 않고 곧바로 onSwipe(페이지 이동일 때, 기본 false)
  * @param {number} [options.restoreDelay] 넘긴 뒤 같은 페이지에 남았을 때 제자리로 오기까지(ms, 기본 5000)
  * @param {(dir: 'next' | 'prev') => (HTMLElement | null)} [options.peek] 끄는 동안 옆에서 따라 들어올 미리 보기 요소(없으면 null)
+ * @param {HTMLElement} [options.area] 손짓을 받을 영역(기본은 element) — 움직이는 요소보다 넓게 받을 때(예: 탭 줄과 목록 아래 빈 곳까지 받고 목록만 움직임).
+ *        element 를 감싸는 요소여야 한다
  * @param {(drag: {progress: number, settling: boolean}) => void} [options.onDrag] 요소가 움직일 때마다 — progress 는 요소 폭에 대한 이동 비율
  *        (왼쪽으로 밀면 음수, 다음으로 넘어가면 -1, 이전이면 1, 제자리면 0). settling 이 true 면 손을 뗀 뒤 효과로 그 자리까지 가는 중
  *        (돌아오기·밀려 나가기 — 같은 duration 으로 따라 움직이면 된다). 탭 표시처럼 다른 요소를 손가락에 맞춰 움직일 때 쓴다
@@ -229,6 +231,7 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  */
 const attach = (element, options) => {
   const o = Object.assign({}, DEFAULTS, options);
+  const area = o.area || element;
   const can = (dir) => (typeof o.canSwipe === 'function' ? Boolean(o.canSwipe(dir)) : true);
   let start = null;
   let busy = false;
@@ -391,7 +394,7 @@ const attach = (element, options) => {
     if (touch.clientX < o.edge || touch.clientX > window.innerWidth - o.edge) {
       return;
     }
-    if ((target.closest && target.closest(o.ignore)) || hasOpenDialog() || hasSelection() || insideHorizontalScroller(target, element)) {
+    if ((target.closest && target.closest(o.ignore)) || hasOpenDialog() || hasSelection() || insideHorizontalScroller(target, area)) {
       return;
     }
     start = { x: touch.clientX, y: touch.clientY, axis: null, dx: 0, lastX: touch.clientX, lastT: event.timeStamp, velocity: 0 };
@@ -518,10 +521,10 @@ const attach = (element, options) => {
     }
   };
 
-  element.addEventListener('touchstart', onStart, { passive: true });
-  element.addEventListener('touchmove', onMove, { passive: true });
-  element.addEventListener('touchend', onEnd);
-  element.addEventListener('touchcancel', onEnd);
+  area.addEventListener('touchstart', onStart, { passive: true });
+  area.addEventListener('touchmove', onMove, { passive: true });
+  area.addEventListener('touchend', onEnd);
+  area.addEventListener('touchcancel', onEnd);
   window.addEventListener('pageshow', onShow);
   document.addEventListener('visibilitychange', onVisible);
   if (o.keys) {
@@ -533,10 +536,10 @@ const attach = (element, options) => {
   return {
     /** 손짓을 떼어 낸다 */
     destroy() {
-      element.removeEventListener('touchstart', onStart);
-      element.removeEventListener('touchmove', onMove);
-      element.removeEventListener('touchend', onEnd);
-      element.removeEventListener('touchcancel', onEnd);
+      area.removeEventListener('touchstart', onStart);
+      area.removeEventListener('touchmove', onMove);
+      area.removeEventListener('touchend', onEnd);
+      area.removeEventListener('touchcancel', onEnd);
       window.removeEventListener('pageshow', onShow);
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('keydown', onKey);

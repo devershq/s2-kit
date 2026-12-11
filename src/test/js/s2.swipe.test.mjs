@@ -339,3 +339,19 @@ test('onDrag reports the move as a share of the width — while dragging, going 
     reduced = true;
   }
 });
+
+test('area takes the gesture over a wider element while only the element moves', () => {
+  const el = fakeElement();
+  const area = fakeElement();
+  const chips = Object.assign(fakeElement(), { scrollWidth: 800, clientWidth: 400, overflowX: 'auto', parentElement: area });
+  let swiped = null;
+  const swipe = S2Swipe.attach(el, { area, onSwipe: (d) => { swiped = d; } });
+  assert.equal(el.handlers.touchstart, undefined);          // 움직이는 요소가 아니라 영역이 받는다
+  drag(area, [300, 200], [100, 205]);
+  assert.equal(swiped, 'next');
+  swiped = null;
+  drag(area, [300, 200], [100, 205], chips);               // 영역 안의 옆으로 스크롤되는 줄(마당 칩)에서 시작하면 받지 않는다
+  assert.equal(swiped, null);
+  swipe.destroy();
+  assert.equal(area.handlers.touchstart, undefined);
+});
