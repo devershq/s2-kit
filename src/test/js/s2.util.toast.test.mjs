@@ -160,14 +160,31 @@ test('bounces by default and adds s2-toast--no-bounce only when bounce is false'
   assert.equal(S2Util._toastClassName({ bounce: false }), 's2-toast toast-sty01 no-select s2-toast--no-bounce');
 });
 
+test('adds s2-toast--<type> for known types other than info and falls back to info for unknown ones', () => {
+  assert.equal(S2Util._toastSettings({ type: 'error' }).type, 'error');
+  assert.equal(S2Util._toastSettings({ type: 'danger' }).type, 'info');
+  assert.equal(S2Util._toastSettings({ type: null }).type, 'info');
+  assert.equal(S2Util._toastClassName(S2Util._toastSettings({ type: 'error' })), 's2-toast toast-sty01 no-select s2-toast--error');
+  assert.equal(S2Util._toastClassName(S2Util._toastSettings({ type: 'success', bounce: false })), 's2-toast toast-sty01 no-select s2-toast--no-bounce s2-toast--success');
+  assert.equal(S2Util._toastClassName(S2Util._toastSettings({ type: 'info' })), 's2-toast toast-sty01 no-select');
+  assert.equal(S2Util._toastClassName({ type: '"><img>' }), 's2-toast toast-sty01 no-select');
+});
+
+test('lets screen readers interrupt only for warning and error toasts', () => {
+  assert.equal(S2Util._toastRole(S2Util._toastSettings({ type: 'error' })), 'alert');
+  assert.equal(S2Util._toastRole(S2Util._toastSettings({ type: 'warning' })), 'alert');
+  assert.equal(S2Util._toastRole(S2Util._toastSettings({ type: 'success' })), 'status');
+  assert.equal(S2Util._toastRole(S2Util._toastSettings()), 'status');
+});
+
 test('fills toast options from toastDefaults and lets each call override them', () => {
   const saved = { ...S2Util.toastDefaults };
   try {
-    assert.deepEqual(S2Util._toastSettings(), { title: '알림', delay: 5000, bounce: true });
-    assert.deepEqual(S2Util._toastSettings({ title: '링크', delay: 2000, bounce: false }), { title: '링크', delay: 2000, bounce: false });
+    assert.deepEqual(S2Util._toastSettings(), { title: '알림', delay: 5000, bounce: true, type: 'info' });
+    assert.deepEqual(S2Util._toastSettings({ title: '링크', delay: 2000, bounce: false }), { title: '링크', delay: 2000, bounce: false, type: 'info' });
     S2Util.toastDefaults.bounce = false;
     S2Util.toastDefaults.delay = 3000;
-    assert.deepEqual(S2Util._toastSettings({ title: '저장' }), { title: '저장', delay: 3000, bounce: false });
+    assert.deepEqual(S2Util._toastSettings({ title: '저장' }), { title: '저장', delay: 3000, bounce: false, type: 'info' });
     assert.equal(S2Util._toastSettings({ bounce: true }).bounce, true);
     assert.equal(S2Util._toastClassName(S2Util._toastSettings()), 's2-toast toast-sty01 no-select s2-toast--no-bounce');
     assert.equal(S2Util._toastSettings({ delay: 'abc' }).delay, 3000);

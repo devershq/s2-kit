@@ -3236,6 +3236,8 @@ export const S2Util = {
    * @param {string} [option.title = toastDefaults.title] - 토스트 상단에 표시될 제목 (텍스트, 기본 '알림').
    * @param {number} [option.delay = toastDefaults.delay] - 토스트가 화면에 표시될 시간(밀리초, 기본 5000).
    * @param {boolean} [option.bounce = toastDefaults.bounce] - 내려오며 한 번 튀는 등장 효과(기본 true). false 면 `s2-toast--no-bounce` 를 붙여 튀지 않고 내려온다(효과 모양은 CSS).
+   * @param {string} [option.type = 'info'] - 종류: `info`(기본)·`success`·`warning`·`error`. `info` 가 아니면 `s2-toast--<종류>` 를 붙인다(모양은 CSS).
+   *   화면 읽기 프로그램에는 `warning`·`error` 는 바로 끼어들어 읽히고(`role="alert"`), 나머지는 하던 말을 마친 뒤 읽힌다(`role="status"`). 모르는 값은 `info`.
    * @returns {void}
    *
    * @requires S2Util.uuid
@@ -3244,6 +3246,7 @@ export const S2Util = {
    * @example
    * S2Util.showToast('파일 업로드가 완료되었습니다.', {title: '성공', delay: 5000});
    * S2Util.showToast('저장했어요', {bounce: false}); // 튀지 않고
+   * S2Util.showToast('저장하지 못했어요', {type: 'error', delay: 4000}); // 실패 — s2-toast--error, role="alert"
    */
   showToast(message, option) {
     const toastId = S2Util.uuid();
@@ -3251,7 +3254,7 @@ export const S2Util = {
 
     const tempContainer = document.createElement('div');
     tempContainer.innerHTML = `
-            <div class="${S2Util._toastClassName(settings)}" id="${toastId}">
+            <div class="${S2Util._toastClassName(settings)}" id="${toastId}" role="${S2Util._toastRole(settings)}">
                 <div class="flex-sty04">
                     <strong class="ma-r10">${S2Util.escapeHtml(settings.title)}</strong>
                     <a href="#" class="fa-close close-sty02 btn-close-s2-toast" data-toast-id="${toastId}"><span class="close-btn" aria-label="닫기"></span></a>
@@ -3281,9 +3284,10 @@ export const S2Util = {
   /**
    * showToast 옵션에 toastDefaults 를 채운 값. 항목마다 옵션 → toastDefaults → 내장 기본값 순으로, 쓸 수 있는 첫 값을 고른다
    * (제목은 빈 문자열이 아닌 것, 시간은 숫자로 읽히는 것 — null·빈 문자열은 0 이 되어 바로 사라지므로 빼고, bounce 는 boolean).
+   * 종류(type)는 기본값을 두지 않고 호출마다 정한다 — 아는 종류가 아니면 'info'.
    *
    * @param {object} [option] - showToast 의 옵션
-   * @returns {{title: string, delay: number, bounce: boolean}}
+   * @returns {{title: string, delay: number, bounce: boolean, type: string}}
    */
   _toastSettings(option) {
     const given = option || {};
@@ -3293,17 +3297,30 @@ export const S2Util = {
     return {
       title: pick((value) => !!value, given.title, defaults.title, '알림'),
       delay: pick(isDelay, given.delay, defaults.delay, 5 * 1000),
-      bounce: pick((value) => typeof value === 'boolean', given.bounce, defaults.bounce, true)
+      bounce: pick((value) => typeof value === 'boolean', given.bounce, defaults.bounce, true),
+      type: S2Util._toastTypes.includes(given.type) ? given.type : 'info'
     };
   },
+  /** showToast 가 아는 종류 — 첫 값이 기본 */
+  _toastTypes: ['info', 'success', 'warning', 'error'],
   /**
-   * 토스트 요소의 클래스 — 등장 효과를 끄면(settings.bounce === false) `s2-toast--no-bounce` 를 더한다.
+   * 토스트의 화면 읽기 역할 — 경고·실패는 바로 끼어들어 읽히게(alert), 나머지는 하던 말을 마친 뒤(status).
+   *
+   * @param {object} [settings] - _toastSettings 로 채운 값
+   * @returns {string} role 값
+   */
+  _toastRole(settings) {
+    return settings && (settings.type === 'warning' || settings.type === 'error') ? 'alert' : 'status';
+  },
+  /**
+   * 토스트 요소의 클래스 — 등장 효과를 끄면(settings.bounce === false) `s2-toast--no-bounce`, 종류가 info 가 아니면 `s2-toast--<종류>` 를 더한다.
    *
    * @param {object} [settings] - _toastSettings 로 채운 값
    * @returns {string} 클래스 목록
    */
   _toastClassName(settings) {
-    return 's2-toast toast-sty01 no-select' + (settings && settings.bounce === false ? ' s2-toast--no-bounce' : '');
+    const type = settings && settings.type && settings.type !== 'info' && S2Util._toastTypes.includes(settings.type) ? ' s2-toast--' + settings.type : '';
+    return 's2-toast toast-sty01 no-select' + (settings && settings.bounce === false ? ' s2-toast--no-bounce' : '') + type;
   },
   /**
    * 토스트를 열린 창에 가려지지 않는 곳에 붙인다. 모달 `<dialog>` 는 맨 위 층(top layer)에 떠서 z-index 로는 그 막 위로 올라갈 수 없고,

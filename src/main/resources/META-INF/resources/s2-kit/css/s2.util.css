@@ -199,6 +199,17 @@ html {
   transform: translate(-50%, -50%) rotate(-45deg);
 }
 
+/* 종류(showToast 의 type) — 왼쪽 띠 색만 바꾼다. 기본(info)은 위 파란 띠 */
+.s2-toast.s2-toast--success {
+  border-left-color: #1f8a4c;
+}
+.s2-toast.s2-toast--warning {
+  border-left-color: #d97706;
+}
+.s2-toast.s2-toast--error {
+  border-left-color: #d14343;
+}
+
 @keyframes toast-slide-in {
   from {
     opacity: 0;
