@@ -211,6 +211,8 @@ const JOSA_RULES = (() => {
 
 /** 토스트마다 창 열림·닫힘을 지켜보는 MutationObserver(S2Util._placeToast) — 토스트를 지울 때(hideToast) 끊는다 */
 const TOAST_OBSERVERS = new WeakMap();
+/** 토스트에서 포인터·포커스가 벗어난 뒤 다시 기다리는 최소 시간(밀리초) — 남은 시간이 거의 없어도 바로 사라지지 않게 */
+const TOAST_RESUME_MIN_MS = 1500;
 
 export const S2Util = {
   _JOSA_RULES: JOSA_RULES,
@@ -3249,23 +3251,27 @@ export const S2Util = {
    * 토스트 기본값 — showToast 에 옵션을 주지 않은 항목은 이 값을 쓴다. 사이트 전체에서 한 번 바꾸면 이후 모든 토스트에 적용된다.
    * (s2.util.js 는 모듈이라 한 페이지에서 한 번만 실행되므로, 페이지가 열릴 때 설정 코드에서 바꾼다)
    *
-   * @type {{title: string, delay: number, bounce: boolean}}
-   * @property {string} title - 제목 (기본 '알림')
+   * @type {{title: (string|false), delay: number, bounce: boolean, replace: boolean}}
+   * @property {string|false} title - 제목 (기본 '알림'). false 면 제목 없이 본문 한 줄로 띄운다
    * @property {number} delay - 보이는 시간, 밀리초 (기본 5000)
    * @property {boolean} bounce - 내려오며 한 번 튀는 등장 효과 (기본 true)
+   * @property {boolean} replace - 새 토스트를 띄울 때 떠 있던 토스트를 거둔다 (기본 false — 같은 자리에 겹쳐 가려지지 않게 하려면 true)
    *
    * @example
    * S2Util.toastDefaults.bounce = false; // 사이트 전체에서 튀지 않게 — 한 번만 켜려면 showToast(…, {bounce: true})
+   * Object.assign(S2Util.toastDefaults, { title: false, replace: true }); // 제목 없는 한 줄이 기본, 새 토스트가 이전 것을 바꿈
    */
-  toastDefaults: { title: '알림', delay: 5 * 1000, bounce: true },
+  toastDefaults: { title: '알림', delay: 5 * 1000, bounce: true, replace: false },
   /**
    * 사용자에게 간결한 알림 메시지(Toast)를 화면에 표시한다.
    * 토스트는 고유 ID가 부여되며, 일정 시간 후 자동으로 사라진다.
    *
    * @param {string|Node} message - 토스트 본문에 표시할 메시지. 문자열은 텍스트로 표시되며(줄바꿈은 \n), HTML 이 필요하면 Node 를 넘긴다.
    * @param {object} [option] - 토스트 설정 옵션 객체.
-   * @param {string} [option.title = toastDefaults.title] - 토스트 상단에 표시될 제목 (텍스트, 기본 '알림').
+   * @param {string|false} [option.title = toastDefaults.title] - 토스트 상단에 표시될 제목 (텍스트, 기본 '알림'). false 면 제목 없이 본문 한 줄(`s2-toast--plain`).
+   * @param {boolean} [option.replace = toastDefaults.replace] - true 면 떠 있던 토스트를 거두고 띄운다(같은 자리에 겹치지 않게).
    * @param {number} [option.delay = toastDefaults.delay] - 토스트가 화면에 표시될 시간(밀리초, 기본 5000).
+   *   포인터를 올리거나 안쪽에 포커스가 있는 동안은 시간이 멈추고, 벗어나면 남은 시간(최소 1.5초)만큼 더 보인다 — 읽던 중이나 링크를 누르려는 순간 사라지지 않게.
    * @param {boolean} [option.bounce = toastDefaults.bounce] - 내려오며 한 번 튀는 등장 효과(기본 true). false 면 `s2-toast--no-bounce` 를 붙여 튀지 않고 내려온다(효과 모양은 CSS).
    * @param {string} [option.type = 'info'] - 종류: `info`(기본)·`success`·`warning`·`error`. `info` 가 아니면 `s2-toast--<종류>` 를 붙인다(모양은 CSS).
    *   화면 읽기 프로그램에는 `warning`·`error` 는 바로 끼어들어 읽히고(`role="alert"`), 나머지는 하던 말을 마친 뒤 읽힌다(`role="status"`). 모르는 값은 `info`.
@@ -3282,13 +3288,27 @@ export const S2Util = {
   showToast(message, option) {
     const toastId = S2Util.uuid();
     const settings = S2Util._toastSettings(option);
+    if (settings.replace) {
+      S2Util.hideToast();
+    }
 
+    const close = `<a href="#" class="fa-close close-sty02 btn-close-s2-toast" data-toast-id="${toastId}"><span class="close-btn" aria-label="닫기"></span></a>`;
     const tempContainer = document.createElement('div');
-    tempContainer.innerHTML = `
+    tempContainer.innerHTML =
+      settings.title === false
+        ? `
+            <div class="${S2Util._toastClassName(settings)}" id="${toastId}" role="${S2Util._toastRole(settings)}">
+                <div class="flex-sty04">
+                    <span class="toast-message"></span>
+                    ${close}
+                </div>
+            </div>
+        `
+        : `
             <div class="${S2Util._toastClassName(settings)}" id="${toastId}" role="${S2Util._toastRole(settings)}">
                 <div class="flex-sty04">
                     <strong class="ma-r10">${S2Util.escapeHtml(settings.title)}</strong>
-                    <a href="#" class="fa-close close-sty02 btn-close-s2-toast" data-toast-id="${toastId}"><span class="close-btn" aria-label="닫기"></span></a>
+                    ${close}
                 </div>
                 <div class="ma-t15">
                     <span class="toast-message"></span>
@@ -3304,13 +3324,53 @@ export const S2Util = {
     });
 
     S2Util._placeToast(toastElement);
-
-    setTimeout(
-      () => {
-        S2Util.hideToast(toastId);
-      },
-      settings.delay
-    );
+    S2Util._holdToast(toastElement, settings.delay, () => S2Util.hideToast(toastId));
+  },
+  /**
+   * @private
+   * 토스트를 delay 동안 보인 뒤 onTimeout 을 부른다. 포인터가 올라가 있거나 안쪽에 포커스가 있는 동안은 시간을 멈추고,
+   * 둘 다 벗어나면 남은 시간(최소 TOAST_RESUME_MIN_MS)만큼 더 기다린다 — 읽는 중이나 링크·× 를 누르려는 순간 사라지지 않게.
+   *
+   * @param {Element} toastElement - 토스트 요소
+   * @param {number} delay - 보이는 시간(밀리초)
+   * @param {Function} onTimeout - 시간이 다 됐을 때 부를 함수(한 번)
+   * @returns {void}
+   */
+  _holdToast(toastElement, delay, onTimeout) {
+    let remaining = delay;
+    let startedAt = Date.now();
+    let timer = setTimeout(onTimeout, remaining);
+    let hovered = false;
+    let focused = false;
+    const pause = () => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      remaining -= Date.now() - startedAt;
+    };
+    const resume = () => {
+      if (timer !== null || hovered || focused) return;
+      remaining = Math.max(remaining, TOAST_RESUME_MIN_MS);
+      startedAt = Date.now();
+      timer = setTimeout(onTimeout, remaining);
+    };
+    toastElement.addEventListener('pointerenter', () => {
+      hovered = true;
+      pause();
+    });
+    toastElement.addEventListener('pointerleave', () => {
+      hovered = false;
+      resume();
+    });
+    toastElement.addEventListener('focusin', () => {
+      focused = true;
+      pause();
+    });
+    toastElement.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && toastElement.contains(event.relatedTarget)) return;
+      focused = false;
+      resume();
+    });
   },
   /**
    * showToast 옵션에 toastDefaults 를 채운 값. 항목마다 옵션 → toastDefaults → 내장 기본값 순으로, 쓸 수 있는 첫 값을 고른다
@@ -3318,7 +3378,7 @@ export const S2Util = {
    * 종류(type)는 기본값을 두지 않고 호출마다 정한다 — 아는 종류가 아니면 'info'.
    *
    * @param {object} [option] - showToast 의 옵션
-   * @returns {{title: string, delay: number, bounce: boolean, type: string}}
+   * @returns {{title: (string|false), delay: number, bounce: boolean, replace: boolean, type: string}}
    */
   _toastSettings(option) {
     const given = option || {};
@@ -3326,9 +3386,11 @@ export const S2Util = {
     const isDelay = (value) => value !== undefined && value !== null && value !== '' && !isNaN(value);
     const pick = (ok, ...values) => values.find(ok);
     return {
-      title: pick((value) => !!value, given.title, defaults.title, '알림'),
+      // false 는 "제목 없이"라는 뜻이라 그대로 쓴다(빈 문자열·null 은 지금처럼 다음 값으로)
+      title: pick((value) => value === false || !!value, given.title, defaults.title, '알림'),
       delay: pick(isDelay, given.delay, defaults.delay, 5 * 1000),
       bounce: pick((value) => typeof value === 'boolean', given.bounce, defaults.bounce, true),
+      replace: pick((value) => typeof value === 'boolean', given.replace, defaults.replace, false),
       type: S2Util._toastTypes.includes(given.type) ? given.type : 'info'
     };
   },
@@ -3351,7 +3413,7 @@ export const S2Util = {
    */
   _toastClassName(settings) {
     const type = settings && settings.type && settings.type !== 'info' && S2Util._toastTypes.includes(settings.type) ? ' s2-toast--' + settings.type : '';
-    return 's2-toast toast-sty01 no-select' + (settings && settings.bounce === false ? ' s2-toast--no-bounce' : '') + type;
+    return 's2-toast toast-sty01 no-select' + (settings && settings.bounce === false ? ' s2-toast--no-bounce' : '') + type + (settings && settings.title === false ? ' s2-toast--plain' : '');
   },
   /**
    * 토스트를 열린 창에 가려지지 않는 곳에 붙인다. 모달 `<dialog>` 는 맨 위 층(top layer)에 떠서 z-index 로는 그 막 위로 올라갈 수 없고,

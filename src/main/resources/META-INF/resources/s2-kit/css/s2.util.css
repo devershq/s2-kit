@@ -167,6 +167,21 @@ html {
   word-break: break-all;
 }
 
+/* 제목 없는 한 줄(showToast 의 title: false) — 본문이 머리줄 자리에 들어가고 × 가 옆에 */
+.s2-toast.s2-toast--plain .flex-sty04 {
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem 0.75rem 1rem;
+  background: transparent;
+  border-bottom: 0;
+}
+
+.s2-toast.s2-toast--plain .toast-message {
+  font-size: 0.84375rem;
+  color: #374151;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
 /* 페이드 아웃 - 위쪽으로 올라가면서 페이드 아웃 */
 .s2-toast.fade-out {
   opacity: 0;

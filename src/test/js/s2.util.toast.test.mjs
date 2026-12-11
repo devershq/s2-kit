@@ -180,11 +180,11 @@ test('lets screen readers interrupt only for warning and error toasts', () => {
 test('fills toast options from toastDefaults and lets each call override them', () => {
   const saved = { ...S2Util.toastDefaults };
   try {
-    assert.deepEqual(S2Util._toastSettings(), { title: '알림', delay: 5000, bounce: true, type: 'info' });
-    assert.deepEqual(S2Util._toastSettings({ title: '링크', delay: 2000, bounce: false }), { title: '링크', delay: 2000, bounce: false, type: 'info' });
+    assert.deepEqual(S2Util._toastSettings(), { title: '알림', delay: 5000, bounce: true, replace: false, type: 'info' });
+    assert.deepEqual(S2Util._toastSettings({ title: '링크', delay: 2000, bounce: false }), { title: '링크', delay: 2000, bounce: false, replace: false, type: 'info' });
     S2Util.toastDefaults.bounce = false;
     S2Util.toastDefaults.delay = 3000;
-    assert.deepEqual(S2Util._toastSettings({ title: '저장' }), { title: '저장', delay: 3000, bounce: false, type: 'info' });
+    assert.deepEqual(S2Util._toastSettings({ title: '저장' }), { title: '저장', delay: 3000, bounce: false, replace: false, type: 'info' });
     assert.equal(S2Util._toastSettings({ bounce: true }).bounce, true);
     assert.equal(S2Util._toastClassName(S2Util._toastSettings()), 's2-toast toast-sty01 no-select s2-toast--no-bounce');
     assert.equal(S2Util._toastSettings({ delay: 'abc' }).delay, 3000);
@@ -219,4 +219,101 @@ test('hideToast stops watching dialogs for that toast', () => {
   assert.equal(observers[0].target, null);
   open(new FakeDialog(true));
   assert.equal(toast.parentNode, body);
+});
+
+test('title false means a plain one-line toast, while empty or null titles still fall back to the default', () => {
+  const saved = { ...S2Util.toastDefaults };
+  try {
+    assert.equal(S2Util._toastSettings({ title: false }).title, false);
+    assert.equal(S2Util._toastSettings({ title: '' }).title, '알림');
+    assert.equal(S2Util._toastSettings({ title: null }).title, '알림');
+    assert.equal(S2Util._toastClassName(S2Util._toastSettings({ title: false })), 's2-toast toast-sty01 no-select s2-toast--plain');
+    S2Util.toastDefaults.title = false;
+    assert.equal(S2Util._toastSettings().title, false);
+    assert.equal(S2Util._toastSettings({ title: '알림 설정' }).title, '알림 설정');
+  } finally {
+    Object.assign(S2Util.toastDefaults, saved);
+  }
+});
+
+test('replace comes from the call, then toastDefaults, and is off by default', () => {
+  const saved = { ...S2Util.toastDefaults };
+  try {
+    assert.equal(S2Util._toastSettings().replace, false);
+    assert.equal(S2Util._toastSettings({ replace: true }).replace, true);
+    S2Util.toastDefaults.replace = true;
+    assert.equal(S2Util._toastSettings().replace, true);
+    assert.equal(S2Util._toastSettings({ replace: false }).replace, false);
+    assert.equal(S2Util._toastSettings({ replace: 'yes' }).replace, true);
+  } finally {
+    Object.assign(S2Util.toastDefaults, saved);
+  }
+});
+
+/** 이벤트만 기억했다가 시험이 직접 보내는 토스트 흉내 */
+const holdTarget = () => {
+  const handlers = {};
+  const children = new Set();
+  return {
+    handlers,
+    children,
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    contains: (node) => children.has(node),
+    fire: (type, event = {}) => handlers[type](event)
+  };
+};
+
+test('_holdToast hides after the delay when nobody touches it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let hidden = 0;
+  S2Util._holdToast(holdTarget(), 2500, () => hidden++);
+  t.mock.timers.tick(2499);
+  assert.equal(hidden, 0);
+  t.mock.timers.tick(1);
+  assert.equal(hidden, 1);
+});
+
+test('_holdToast pauses while hovered and resumes with the remaining time, at least 1.5 seconds', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let hidden = 0;
+  const toast = holdTarget();
+  S2Util._holdToast(toast, 5000, () => hidden++);
+  t.mock.timers.tick(1000);
+  toast.fire('pointerenter');
+  t.mock.timers.tick(60000);
+  assert.equal(hidden, 0);
+  toast.fire('pointerleave');
+  t.mock.timers.tick(3999);
+  assert.equal(hidden, 0);
+  t.mock.timers.tick(1);
+  assert.equal(hidden, 1);
+
+  hidden = 0;
+  const late = holdTarget();
+  S2Util._holdToast(late, 2000, () => hidden++);
+  t.mock.timers.tick(1900);
+  late.fire('pointerenter');
+  late.fire('pointerleave');
+  t.mock.timers.tick(1499);
+  assert.equal(hidden, 0);
+  t.mock.timers.tick(1);
+  assert.equal(hidden, 1);
+});
+
+test('_holdToast keeps the toast while focus is inside, even when the pointer leaves or focus moves within it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let hidden = 0;
+  const toast = holdTarget();
+  const link = {};
+  toast.children.add(link);
+  S2Util._holdToast(toast, 2000, () => hidden++);
+  toast.fire('focusin');
+  toast.fire('pointerenter');
+  toast.fire('pointerleave');
+  toast.fire('focusout', { relatedTarget: link });
+  t.mock.timers.tick(10000);
+  assert.equal(hidden, 0);
+  toast.fire('focusout', { relatedTarget: null });
+  t.mock.timers.tick(2000);
+  assert.equal(hidden, 1);
 });
