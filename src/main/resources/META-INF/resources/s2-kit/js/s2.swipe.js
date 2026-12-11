@@ -222,7 +222,10 @@ const reducedMotion = () => typeof window.matchMedia === 'function' && window.ma
  * @param {boolean} [options.immediate] 효과를 기다리지 않고 곧바로 onSwipe(페이지 이동일 때, 기본 false)
  * @param {number} [options.restoreDelay] 넘긴 뒤 같은 페이지에 남았을 때 제자리로 오기까지(ms, 기본 5000)
  * @param {(dir: 'next' | 'prev') => (HTMLElement | null)} [options.peek] 끄는 동안 옆에서 따라 들어올 미리 보기 요소(없으면 null)
- * @returns {{destroy: () => void}}
+ * @param {(drag: {progress: number, settling: boolean}) => void} [options.onDrag] 요소가 움직일 때마다 — progress 는 요소 폭에 대한 이동 비율
+ *        (왼쪽으로 밀면 음수, 다음으로 넘어가면 -1, 이전이면 1, 제자리면 0). settling 이 true 면 손을 뗀 뒤 효과로 그 자리까지 가는 중
+ *        (돌아오기·밀려 나가기 — 같은 duration 으로 따라 움직이면 된다). 탭 표시처럼 다른 요소를 손가락에 맞춰 움직일 때 쓴다
+ * @returns {{destroy: () => void, go: (dir: 'next' | 'prev') => void, restore: () => void}}
  */
 const attach = (element, options) => {
   const o = Object.assign({}, DEFAULTS, options);
@@ -295,11 +298,22 @@ const attach = (element, options) => {
    * 가로로 판정하기까지 움직인 거리(minDistance)는 빼고 옮긴다 — 판정되는 순간 그만큼 한 번에 튀지 않고 0 에서 출발하게.
    * 넘길지는 여전히 실제 이동으로 정한다(commits·wheelDistance).
    */
+  /** onDrag 로 이동 비율을 알린다 */
+  const report = (progress, settling) => {
+    if (typeof o.onDrag === 'function') {
+      o.onDrag({ progress, settling });
+    }
+  };
+
   const follow = (rawDx) => {
     const dx = Math.sign(rawDx) * Math.max(Math.abs(rawDx) - o.minDistance, 0);
     const dir = direction(dx);
     const allowed = can(dir);
     const moved = offset(dx, allowed);
+    if (typeof o.onDrag === 'function') {
+      // 폭은 요소를 옮기기 전에 읽는다(쓰기 뒤 읽기로 레이아웃을 한 번 더 강제하지 않게)
+      report(moved / (element.getBoundingClientRect().width || window.innerWidth), false);
+    }
     // 미리 보기 자리는 요소를 옮기기 전에 읽는다 — 옮긴 뒤에 읽으면 이동분만큼 어긋나고, 쓰기 뒤 읽기라 레이아웃을 한 번 더 강제한다
     const s = allowed && dx !== 0 ? showPeek(dir) : null;
     if (!s) {
@@ -315,6 +329,7 @@ const attach = (element, options) => {
   const reset = (animate) => {
     element.style.transition = animate && !reducedMotion() ? `transform ${o.duration}ms ease-out` : '';
     element.style.transform = '';
+    report(0, animate && !reducedMotion());
     if (animate) {
       setTimeout(() => { element.style.transition = ''; }, o.duration);
     }
@@ -347,6 +362,7 @@ const attach = (element, options) => {
     }
     element.style.transition = `transform ${o.duration}ms ease-in`;
     element.style.transform = `translate3d(${dir === 'next' ? -width : width}px, 0, 0)`;
+    report(dir === 'next' ? -1 : 1, true);
     if (peek) {
       peek.el.style.transition = `transform ${o.duration}ms ease-in`;
       peek.el.style.transform = 'translate3d(0, 0, 0)';
@@ -532,7 +548,12 @@ const attach = (element, options) => {
       restore();
     },
     /** 코드로 넘김(버튼 등) — 같은 효과로 */
-    go
+    go,
+    /**
+     * 넘긴 뒤 같은 화면에서 내용만 바꿨을 때(목록 바꿔 끼우기 등) 곧바로 제자리로 — 효과 없이 돌려 놓으므로 들어오는 효과는 부르는 쪽이 준다.
+     * 페이지를 옮기는 경우에는 부르지 않는다(옛 화면이 다시 보임)
+     */
+    restore
   };
 };
 

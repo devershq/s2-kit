@@ -10,6 +10,8 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 
 ### Added
 
+- `S2Swipe.attach` `onDrag` (called on every move with the share of the width moved — while dragging, going back and sliding out; for moving another element, such as a tab indicator, with the finger)
+  and the returned `restore()` (after a swipe, put the element back at once when the content changed in place, such as a swapped list).
 - `S2RateLimiter`: in-memory per-key request rate limiter (member id, IP, e-mail …) on Bucket4j token buckets (add `bucket4j_jdk17-core`) —
   several limits together (burst + sustained), lock-free per request, idle keys dropped and memory kept under `maxKeys` even when keys flood in, wait seconds for `Retry-After`.
 - `S2Util.showToast` `type` option (`info` default, `success`, `warning`, `error`): adds `s2-toast--<type>` unless `info` (the default CSS colors the left bar); `warning`/`error` toasts interrupt screen readers (`role="alert"`), others use `role="status"`.

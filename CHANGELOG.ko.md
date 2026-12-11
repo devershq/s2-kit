@@ -10,6 +10,8 @@
 
 ### 추가
 
+- `S2Swipe.attach` 의 `onDrag`(요소가 움직일 때마다 폭에 대한 이동 비율 — 끄는 중·돌아오기·밀려 나가기, 탭 표시처럼 다른 요소를 손가락에 맞춰 움직일 때)와
+  돌려받는 `restore()`(넘긴 뒤 같은 화면에서 내용만 바꿨을 때 곧바로 제자리로 — 목록 바꿔 끼우기 등).
 - `S2RateLimiter`: 키(회원 번호·IP·이메일 등)마다 요청 수를 제한하는 메모리 방식 제한기(Bucket4j 토큰 버킷, `bucket4j_jdk17-core` 를 추가해 씀) —
   제한 여러 개를 함께(순간 몰림 + 평균), 요청마다 잠금 없음, 쓰지 않는 키는 지우고 키가 몰려도 `maxKeys` 아래로 메모리를 지킴, `Retry-After` 용 대기 초.
 - `S2Util.showToast` 종류 옵션 `type`(`info` 기본·`success`·`warning`·`error`): `info` 가 아니면 `s2-toast--<종류>` 클래스(기본 CSS 는 왼쪽 띠 색), 화면 읽기 프로그램에는 `warning`·`error` 가 바로 끼어들어 읽히고(`role="alert"`) 나머지는 `role="status"`.

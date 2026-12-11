@@ -309,3 +309,33 @@ test('drag starts from 0 once it turns horizontal — the distance needed to tel
   el.handlers.touchend({ touches: [] });
   swipe.destroy();
 });
+
+test('onDrag reports the move as a share of the width — while dragging, going back and sliding out; restore brings it back at once', async () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    const drags = [];
+    let swiped = null;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const swipe = S2Swipe.attach(el, { onSwipe: (d) => { swiped = d; }, duration: 10, restoreDelay: 1000, onDrag: (d) => drags.push(d) });
+    el.handlers.touchstart(touch(300, 200, el, 0));
+    el.handlers.touchmove(touch(212, 202, el, 600));     // 천천히(튕기기 아님) 88 − 판정 거리 12 = 76 → 폭 400 의 −0.19
+    assert.deepEqual(drags.at(-1), { progress: -0.19, settling: false });
+    el.handlers.touchend({ touches: [] });               // 문턱(0.25) 전에 놓음 — 효과로 제자리
+    assert.deepEqual(drags.at(-1), { progress: 0, settling: true });
+    el.handlers.touchstart(touch(300, 200, el, 1000));
+    el.handlers.touchmove(touch(150, 202, el, 1050));
+    el.handlers.touchend({ touches: [] });               // 넘어감 — 끝까지(−1) 밀려 나감
+    assert.deepEqual(drags.at(-1), { progress: -1, settling: true });
+    await wait(30);
+    assert.equal(swiped, 'next');
+    assert.equal(el.attrs['data-s2-swiping'], 'next');   // 내용을 바꿀 때까지 밀린 채
+    swipe.restore();                                     // 같은 화면에서 내용을 바꿨다 — 곧바로 제자리(효과 없이)
+    assert.deepEqual(drags.at(-1), { progress: 0, settling: false });
+    assert.equal(el.style.transform, '');
+    assert.equal(el.attrs['data-s2-swiping'], undefined);
+    swipe.destroy();
+  } finally {
+    reduced = true;
+  }
+});
