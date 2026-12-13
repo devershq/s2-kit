@@ -10,6 +10,7 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 
 ### Added
 
+- `S2Util.confirm` `danger` option: for an action that cannot be undone (deleting), adds `s2-danger` to the ok button (the default CSS makes it red).
 - `S2Util.alert`/`confirm` close motion: the window gets `.s2-closing` and is removed when the animation the stylesheet gives ends (at once if none; results and callbacks do not wait). The default CSS fades the scrim in and scales the box up slightly on open, and fades out on close (none with reduced motion).
 - `S2Push.ensure`: permission dialog (only when needed, right after the click) → subscribe → `onSubscribe` (save on the server) → resulting state in one call. Turn on only for `'on'`; documents that a blocked permission cannot be asked again by the site.
 - `S2Swipe.attach` `onDrag` (called on every move with the share of the width moved — while dragging, going back and sliding out; for moving another element, such as a tab indicator, with the finger)

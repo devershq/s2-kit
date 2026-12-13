@@ -8,7 +8,8 @@ class FakeNode {
     this.tagName = tag;
     this.children = [];
     this.dataset = {};
-    this.classList = { add: () => {} };
+    this.classes = [];
+    this.classList = { add: (...names) => { this.classes.push(...names); } };
     this.handlers = {};
     this.textContent = '';
     this.id = '';
@@ -47,6 +48,17 @@ test('confirm uses the given button labels and resolves true on ok', async () =>
   body.find('confirm-button2').handlers.click();
   assert.equal(await result, true);
   assert.equal(body.children.length, 0);
+});
+
+test('confirm marks the ok button as dangerous only when asked', async () => {
+  const plain = S2Util.confirm('끌까요?');
+  assert.deepEqual(body.find('confirm-button2').classes, []);
+  body.find('confirm-button1').handlers.click();
+  await plain;
+  const risky = S2Util.confirm('지울까요?', { okText: '지우기', danger: true });
+  assert.deepEqual(body.find('confirm-button2').classes, ['s2-danger']);
+  body.find('confirm-button2').handlers.click();
+  assert.equal(await risky, true);
 });
 
 test('confirm keeps the default labels and the callback form', async () => {

@@ -2989,6 +2989,7 @@ export const S2Util = {
    * @param {object} [option] - 확인창 설정.
    * @param {string} [option.okText = '확인'] - 확인 버튼 글자(예: '광고 끄기'). 화면 언어에 맞는 문구를 넘긴다.
    * @param {string} [option.cancelText = '취소'] - 취소 버튼 글자(예: '그대로 두기').
+   * @param {boolean} [option.danger = false] - 되돌릴 수 없는 동작(지우기 등)이면 true — 확인 버튼에 `s2-danger` 를 붙인다(기본 CSS 는 빨강).
    * @returns {Promise<boolean>} - 확인 클릭 시 true, 취소 클릭 시 false.
    *
    * @example
@@ -2997,6 +2998,9 @@ export const S2Util = {
    *
    * // 버튼 글자 바꾸기
    * const off = await S2Util.confirm('광고를 끌까요?', { okText: '광고 끄기', cancelText: '그대로 두기' });
+   *
+   * // 되돌릴 수 없는 동작 — 확인 버튼을 위험 색으로
+   * const gone = await S2Util.confirm('지운 글은 되돌릴 수 없어요', { okText: '지우기', danger: true });
    * if (isConfirmed) { ... }
    *
    * // callback 방식
@@ -3064,6 +3068,9 @@ export const S2Util = {
       confirmButton2.id = 'confirm-button2';
       confirmButton2.type = 'button';
       confirmButton2.textContent = option.okText || '확인';
+      if (option.danger) {
+        confirmButton2.classList.add('s2-danger');
+      }
 
       let settled = false;
       const closeConfirm = (confirmed) => {

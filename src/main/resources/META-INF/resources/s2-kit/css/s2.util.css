@@ -437,6 +437,15 @@ html {
   background-color: #245fca;
 }
 
+/* 되돌릴 수 없는 동작의 확인(S2Util.confirm option.danger) */
+#confirm-button2.s2-danger {
+  background-color: #d14343;
+}
+
+#confirm-button2.s2-danger:hover {
+  background-color: #b93535;
+}
+
 #alert-button:active,
 #confirm-button1:active,
 #confirm-button2:active {
