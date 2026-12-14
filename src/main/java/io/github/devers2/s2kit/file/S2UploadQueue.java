@@ -372,10 +372,11 @@ public final class S2UploadQueue implements AutoCloseable {
             return;
         }
         jobs.remove(job);
-        slots.release();
         if (job.deleteSource) {
             S2FileUtil.deleteQuietly(job.source);
         }
+        // 임시 파일을 지운 뒤 슬롯을 돌려준다: getQueuedCount() 가 0 이면 정리까지 끝난 상태
+        slots.release();
         if (error == null) {
             job.future.complete(size);
         } else {
