@@ -585,8 +585,8 @@ dependencies {
     implementation 'org.aspectj:aspectjweaver:1.9.27'
     implementation 'org.apache.pdfbox:pdfbox:3.0.8'
     implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
-    implementation 'software.amazon.awssdk:s3:2.59.16'
-    implementation 'software.amazon.awssdk:url-connection-client:2.59.16'
+    implementation 'software.amazon.awssdk:s3:2.60.4'
+    implementation 'software.amazon.awssdk:url-connection-client:2.60.4'
 }
 ```
 
