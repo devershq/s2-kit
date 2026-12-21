@@ -2,6 +2,7 @@
 
 ## 필수: 수정 후 전체 검증
 Java·JS·Gradle 설정·문서를 수정했으면 완료 보고·커밋·push 전에 `./gradlew check` 전수 통과를 확인한다(JS 시험 `jsTest` 포함). 개별 테스트만으로 끝내지 않는다.
+Testcontainers 시험(`S3IntegrationTest`)은 **Podman** 으로 돈다(`~/.testcontainers.properties` 가 Podman 소켓을 가리킴 — DevTools2 s2-kit 설정이 맞춤). `docker` 명령이 없다는 것만으로 건너뛴다고 판단하지 말고 `podman info`·그 파일과 시험 결과의 skipped 수로 확인한다.
 
 ## 1. 버전·배포
 - 버전은 `build.gradle.kts` 만 바꾼다. `./gradlew test` 때 `S2BuildUtils` 가 `README` 의 버전·의존성 블록을 동기화한다.
