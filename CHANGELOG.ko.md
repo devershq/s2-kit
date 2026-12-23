@@ -98,6 +98,9 @@
 - `S2Date`: `add('1', 'day')` 처럼 숫자를 글자로 넘기면 날짜가 틀리던 문제. `S2Date(null)` 은 1970-01-01 이 아니라 유효하지 않은 날짜다(`S2Date()` 는 그대로 현재 시각).
 - `S2Util.queryStringToJson`: 같은 키가 여러 번 나오면 마지막 값만 남던 문제 — `formDataToJson` 처럼 배열로 묶는다.
 - `S2Canvas.drawCover(byte[], …)`: 휴대폰 사진을 EXIF 방향대로 바로 세워 그린다.
+- `s2.util.css`·`s2.loading.css`: 로딩이 떠 있으면 알림·확인 창과 토스트가 그 뒤에 가려지던 문제 — 로딩(7777777)은 그대로 두고 알림·확인 창을 7777800, 토스트를 7777900 으로 올렸다. 화면에 더 높은 요소가 있으면 `--s2-z-modal`·`--s2-z-loading`·`--s2-z-dialog`·`--s2-z-toast` 로 바꾼다.
+- `s2.util.css`: "움직임 줄이기" 설정에서도 알림·확인 상자가 커지며 나타나던 문제, 좁은 화면에서 글자를 키우면 창과 토스트가 화면 밖으로 나가던 문제.
+- `S2PdfUtil.PageNumber`: 일부(현재 쪽·전체 쪽 등)만 꾸미면 `of(format)` 이 무시되고, `thickness` 가 기본 볼드 두께로 바뀌고, 공통 글꼴이 `PDFont` 일 때 일부에 준 글꼴 파일을 쓰지 않던 문제. `thickness` 뒤에 부른 `bold(false)` 도 이제 굵기를 끈다.
 
 ### 제거
 

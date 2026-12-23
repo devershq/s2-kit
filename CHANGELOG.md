@@ -120,6 +120,9 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 - `S2Date`: a number given as text, as in `add('1', 'day')`, gave a wrong date. `S2Date(null)` is now an invalid date instead of 1970-01-01 (`S2Date()` still means now).
 - `S2Util.queryStringToJson`: only the last value of a repeated key was kept — values are now collected in an array, like `formDataToJson`.
 - `S2Canvas.drawCover(byte[], …)`: phone photos are turned upright per their EXIF orientation.
+- `s2.util.css`, `s2.loading.css`: alerts, confirms and toasts were hidden behind a visible loading overlay — loading stays at 7777777, dialogs move to 7777800 and toasts to 7777900. If your page has higher elements, set `--s2-z-modal`, `--s2-z-loading`, `--s2-z-dialog` or `--s2-z-toast`.
+- `s2.util.css`: the alert and confirm box still popped in with "reduce motion" on; dialogs and toasts ran off a narrow screen with enlarged text.
+- `S2PdfUtil.PageNumber`: styling only a part (current page, total pages, …) ignored `of(format)`, replaced `thickness` with the default bold width, and ignored a part's font file when the common font was a `PDFont`. `bold(false)` called after `thickness` now turns the stroke off.
 
 ### Removed
 

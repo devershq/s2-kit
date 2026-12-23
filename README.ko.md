@@ -444,6 +444,21 @@ String json = S2JsonUtil.toJson(myObject);
 MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // 실패 시 S2JsonException (null 을 돌려주지 않음)
 ```
 
+#### 겹침 순서 (`s2.util.css`, `s2.loading.css`)
+
+모달 3000 < 로딩 7777777 < 알림·확인 창 7777800 < 토스트 7777900. 화면에 더 높은 요소가 있거나 순서를 바꾸려면 그 화면의 CSS 에서 변수만 정한다(필요한 것만).
+
+```css
+:root {
+  --s2-z-loading: 2147483000;
+  --s2-z-dialog: 2147483100;
+  --s2-z-toast: 2147483200;
+  /* --s2-z-modal: 3000; */
+}
+```
+
+`<dialog>` 를 `showModal()` 로 열면 브라우저의 맨 위 층에 떠서 어떤 z-index 로도 넘지 못한다(토스트만 열린 dialog 안에 넣어 보여 준다).
+
 #### 서식 에디터 (`s2.editor.js`, `S2HtmlSanitizer`)
 
 `s2.editor.js` 는 [Tiptap](https://tiptap.dev)(MIT 확장만, `vendor/tiptap.bundle.js` 로 묶음, gzip 약 130KB)을 감쌉니다.

@@ -1630,7 +1630,7 @@ public class S2PdfUtil {
         private String format = "%d / %d";
         private String prefix;
         private String suffix;
-        private String separator; // null 이면 기본 " / "
+        private String separator; // null 이면 형식의 두 숫자 사이 글자(기본 형식이면 " / ")
         private boolean showTotalPage = true;
         private BiFunction<Integer, Integer, String> customFormatProvider;
 
@@ -1688,6 +1688,8 @@ public class S2PdfUtil {
 
         /**
          * 지정된 포맷의 페이지 번호 설정 객체를 생성한다. (예: "%d / %d", "- %d -", "Page %d of %d")
+         *
+         * <p>일부만 색·글꼴을 바꿔도 이 형식대로 찍는다. 이때 첫 숫자 앞의 글자는 접두사, 숫자 사이는 구분자, 마지막 숫자 뒤는 접미사의 모양을 따른다.</p>
          *
          * @param format {@link String#format} 형식의 포맷 문자열
          * @return PageNumber 설정 객체
@@ -1939,7 +1941,7 @@ public class S2PdfUtil {
         }
 
         /**
-         * 페이지 번호 구분자 문자열을 설정한다. (기본값: " / ")
+         * 페이지 번호 구분자 문자열을 설정한다. (기본값: 형식에서 두 숫자 사이의 글자 — 기본 형식이면 " / ")
          *
          * @param separator 구분자 (예: " / ", " | ", " of ", "-")
          * @return this

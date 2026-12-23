@@ -1094,8 +1094,7 @@ final class S2PdfEngine {
 
         var font = resolveFont(document, element.getFont(), element.getFontFile(), fontCache);
         float fontSize = element.getFontSize();
-        float strokeWidth = element.getStrokeWidth() > 0f ? element.getStrokeWidth()
-                : (element.isBold() ? Math.max(0.3f, fontSize * 0.035f) : 0f);
+        float strokeWidth = strokeWidthOf(element.isBold(), element.getStrokeWidth(), fontSize);
         float textWidth = getTextWidth(font, str, fontSize) + strokeWidth;
         var lines = str.split("\\r?\\n");
         float leading = fontSize * 1.2f;
@@ -1156,6 +1155,53 @@ final class S2PdfEngine {
         }
     }
 
+    /** 글자 외곽선 굵기 — 볼드가 아니면 0, 정한 두께가 있으면 그 두께, 없으면 글자 크기에 맞춘 기본 볼드 두께 */
+    private static float strokeWidthOf(boolean bold, float thickness, float fontSize) {
+        if (!bold) {
+            return 0f;
+        }
+        return thickness > 0f ? thickness : Math.max(0.3f, fontSize * 0.035f);
+    }
+
+    /** 쪽번호 형식 문자열을 나눈 조각. argument 는 1 = 현재 쪽, 2 = 전체 쪽, 0 = 그 밖의 글자 */
+    private record FormatPart(int argument, String text) {
+    }
+
+    /** {@link String#format} 의 형식 지정자: 인자 번호, 플래그, 폭, 정밀도, 변환 문자 */
+    private static final Pattern FORMAT_SPECIFIER = Pattern.compile("%(\\d+\\$)?([-#+ 0,(]*)(\\d+)?(\\.\\d+)?([a-zA-Z%])");
+
+    /** "- %d of %d -" 같은 형식을 숫자와 글자 조각으로 나눈다(부분마다 다른 모양을 입히기 위해). 이어 붙이면 String.format 결과와 같다 */
+    private static List<FormatPart> splitPageFormat(String format, int pageNum, int count) {
+        var result = new ArrayList<FormatPart>();
+        var literal = new StringBuilder();
+        var matcher = FORMAT_SPECIFIER.matcher(format);
+        int last = 0;
+        int ordinary = 0; // 번호 없는 지정자는 나온 차례대로 인자를 쓴다
+        while (matcher.find()) {
+            literal.append(format, last, matcher.start());
+            last = matcher.end();
+            var conversion = matcher.group(5);
+            if ("%".equals(conversion) || "n".equals(conversion)) {
+                literal.append(String.format(matcher.group()));
+                continue;
+            }
+            var index = matcher.group(1);
+            int argument = index != null ? Integer.parseInt(index.substring(0, index.length() - 1)) : ++ordinary;
+            if (!literal.isEmpty()) {
+                result.add(new FormatPart(0, literal.toString()));
+                literal.setLength(0);
+            }
+            var specifier = "%" + argument + "$" + matcher.group(2) + Objects.toString(matcher.group(3), "")
+                    + Objects.toString(matcher.group(4), "") + conversion;
+            result.add(new FormatPart(argument, String.format(specifier, pageNum, count)));
+        }
+        literal.append(format, last, format.length());
+        if (!literal.isEmpty()) {
+            result.add(new FormatPart(0, literal.toString()));
+        }
+        return result;
+    }
+
     private static PageNumberPart createPagePart(
             String text, PDFont partFont, File partFontFile,
             Float partFontSize, Boolean partBold, Float partStrokeWidth, Color partColor,
@@ -1163,20 +1209,14 @@ final class S2PdfEngine {
         if (text == null || text.isEmpty()) {
             return null;
         }
-        var font = resolveFont(document,
-                partFont != null ? partFont : base.getFont(),
-                partFontFile != null ? partFontFile : base.getFontFile(),
-                fontCache);
+        // 이 부분에 준 글꼴(객체·파일)이 있으면 그것만 본다 — 공통 글꼴 객체가 이 부분의 글꼴 파일을 이기지 않게
+        var font = partFont != null || partFontFile != null
+                ? resolveFont(document, partFont, partFontFile, fontCache)
+                : resolveFont(document, base.getFont(), base.getFontFile(), fontCache);
         float fontSize = partFontSize != null ? partFontSize : base.getFontSize();
         Color color = partColor != null ? partColor : base.getColor();
-        float strokeWidth = 0f;
-        if (partStrokeWidth != null) {
-            strokeWidth = partStrokeWidth;
-        } else if (Boolean.TRUE.equals(partBold) || (partBold == null && base.isBold())) {
-            strokeWidth = Math.max(0.3f, fontSize * 0.035f);
-        } else {
-            strokeWidth = base.getStrokeWidth();
-        }
+        float strokeWidth = strokeWidthOf(partBold != null ? partBold : base.isBold(),
+                partStrokeWidth != null ? partStrokeWidth : base.getStrokeWidth(), fontSize);
         return new PageNumberPart(text, font, fontSize, strokeWidth, color);
     }
 
@@ -1192,33 +1232,60 @@ final class S2PdfEngine {
                 pageNumber.getPrefixFontSize(), pageNumber.isPrefixBold(), pageNumber.getPrefixStrokeWidth(),
                 pageNumber.getPrefixColor(), pageNumber, document, fontCache));
 
-        // 2. Current Page (현재 페이지 n)
-        addIfNotNull(parts, createPagePart(String.valueOf(pageNum),
-                pageNumber.getCurrentPageFont(), pageNumber.getCurrentPageFontFile(),
-                pageNumber.getCurrentPageFontSize(), pageNumber.isCurrentPageBold(), pageNumber.getCurrentPageStrokeWidth(),
-                pageNumber.getCurrentPageColor(), pageNumber, document, fontCache));
-
-        // 3. Separator (구분자) & Total Page (전체 페이지 m)
-        if (pageNumber.isShowTotalPage()) {
-            String sepText = pageNumber.getSeparator() != null ? pageNumber.getSeparator() : " / ";
-            addIfNotNull(parts, createPagePart(sepText,
-                    pageNumber.getSeparatorFont(), pageNumber.getSeparatorFontFile(),
-                    pageNumber.getSeparatorFontSize(), pageNumber.isSeparatorBold(), pageNumber.getSeparatorStrokeWidth(),
-                    pageNumber.getSeparatorColor(), pageNumber, document, fontCache));
-
-            addIfNotNull(parts, createPagePart(String.valueOf(count),
-                    pageNumber.getTotalPageFont(), pageNumber.getTotalPageFontFile(),
-                    pageNumber.getTotalPageFontSize(), pageNumber.isTotalPageBold(), pageNumber.getTotalPageStrokeWidth(),
-                    pageNumber.getTotalPageColor(), pageNumber, document, fontCache));
+        // 2. 형식(기본 "%d / %d")의 조각: 첫 숫자 앞 글자는 접두사, 숫자 사이는 구분자, 마지막 숫자 뒤는 접미사 모양으로 찍는다
+        var formatParts = splitPageFormat(pageNumber.getFormat(), pageNum, count);
+        int firstNumber = -1;
+        int lastNumber = -1;
+        for (int i = 0; i < formatParts.size(); i++) {
+            if (formatParts.get(i).argument() > 0) {
+                firstNumber = firstNumber < 0 ? i : firstNumber;
+                lastNumber = i;
+            }
+        }
+        for (int i = 0; i < formatParts.size(); i++) {
+            var part = formatParts.get(i);
+            if (part.argument() == 1) {
+                // Current Page (현재 페이지 n)
+                addIfNotNull(parts, createPagePart(part.text(),
+                        pageNumber.getCurrentPageFont(), pageNumber.getCurrentPageFontFile(),
+                        pageNumber.getCurrentPageFontSize(), pageNumber.isCurrentPageBold(), pageNumber.getCurrentPageStrokeWidth(),
+                        pageNumber.getCurrentPageColor(), pageNumber, document, fontCache));
+            } else if (part.argument() > 1) {
+                // Total Page (전체 페이지 m)
+                if (pageNumber.isShowTotalPage()) {
+                    addIfNotNull(parts, createPagePart(part.text(),
+                            pageNumber.getTotalPageFont(), pageNumber.getTotalPageFontFile(),
+                            pageNumber.getTotalPageFontSize(), pageNumber.isTotalPageBold(), pageNumber.getTotalPageStrokeWidth(),
+                            pageNumber.getTotalPageColor(), pageNumber, document, fontCache));
+                }
+            } else if (i > firstNumber && i < lastNumber) {
+                // Separator (구분자)
+                if (pageNumber.isShowTotalPage()) {
+                    addIfNotNull(parts, createPagePart(pageNumber.getSeparator() != null ? pageNumber.getSeparator() : part.text(),
+                            pageNumber.getSeparatorFont(), pageNumber.getSeparatorFontFile(),
+                            pageNumber.getSeparatorFontSize(), pageNumber.isSeparatorBold(), pageNumber.getSeparatorStrokeWidth(),
+                            pageNumber.getSeparatorColor(), pageNumber, document, fontCache));
+                }
+            } else if (i < firstNumber) {
+                addIfNotNull(parts, createPagePart(part.text(),
+                        pageNumber.getPrefixFont(), pageNumber.getPrefixFontFile(),
+                        pageNumber.getPrefixFontSize(), pageNumber.isPrefixBold(), pageNumber.getPrefixStrokeWidth(),
+                        pageNumber.getPrefixColor(), pageNumber, document, fontCache));
+            } else {
+                addIfNotNull(parts, createPagePart(part.text(),
+                        pageNumber.getSuffixFont(), pageNumber.getSuffixFontFile(),
+                        pageNumber.getSuffixFontSize(), pageNumber.isSuffixBold(), pageNumber.getSuffixStrokeWidth(),
+                        pageNumber.getSuffixColor(), pageNumber, document, fontCache));
+            }
         }
 
-        // 4. Suffix (접미사)
+        // 3. Suffix (접미사)
         addIfNotNull(parts, createPagePart(pageNumber.getSuffix(),
                 pageNumber.getSuffixFont(), pageNumber.getSuffixFontFile(),
                 pageNumber.getSuffixFontSize(), pageNumber.isSuffixBold(), pageNumber.getSuffixStrokeWidth(),
                 pageNumber.getSuffixColor(), pageNumber, document, fontCache));
 
-        // 5. 너비 및 높이 계산
+        // 4. 너비 및 높이 계산
         float totalWidth = 0f;
         float maxHeight = 0f;
         for (var part : parts) {
@@ -1233,7 +1300,7 @@ final class S2PdfEngine {
             return;
         }
 
-        // 6. 위치 및 오프셋 계산
+        // 5. 위치 및 오프셋 계산
         float[] origin = calculateOrigin(pageNumber.getPosition(), shownWidth, shownHeight,
                 totalWidth, maxHeight, pageNumber.getOffsetX(), pageNumber.getOffsetY());
 

@@ -1,0 +1,29 @@
+// 배포 CSS 의 겹침 순서와 "움직임 줄이기" 규칙의 순서 — 값은 소비자가 --s2-z-* 로 바꿀 수 있어야 한다
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const cssDir = fileURLToPath(new URL('../../main/resources/META-INF/resources/s2-kit/css', import.meta.url));
+const read = (name) => readFileSync(join(cssDir, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const util = read('s2.util.css');
+
+/** z-index: var(--s2-z-이름, 기본값) 의 기본값 */
+const layer = (css, name) => Number(css.match(new RegExp(`z-index:\\s*var\\(--s2-z-${name},\\s*(\\d+)\\)`))?.[1]);
+
+test('loading covers the page and modals, and alerts and toasts stay above loading', () => {
+  const [modal, loading, dialog, toast] = [
+    layer(util, 'modal'), layer(read('s2.loading.css'), 'loading'), layer(util, 'dialog'), layer(util, 'toast')
+  ];
+  assert.ok(modal < loading && loading < dialog && dialog < toast, `${modal} < ${loading} < ${dialog} < ${toast}`);
+  assert.equal(loading, 7777777, 'lowering it would put consumer elements above the loading overlay');
+});
+
+test('reduced motion turns the alert box animation off', () => {
+  // 우선순위가 같으므로 뒤에 온 규칙이 이긴다
+  const animated = util.indexOf('animation: s2-dialog-pop-in');
+  const reduced = util.lastIndexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(animated > 0 && reduced > animated);
+  assert.match(util.slice(reduced), /#confirm\.s2 > div[\s\S]*?animation: none/);
+});

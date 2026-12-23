@@ -448,6 +448,21 @@ String json = S2JsonUtil.toJson(myObject);
 MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // throws S2JsonException on failure (never returns null)
 ```
 
+#### Stacking order (`s2.util.css`, `s2.loading.css`)
+
+Modal 3000 < loading 7777777 < alert/confirm 7777800 < toast 7777900. If your page has higher elements, or you want another order, set the variables in your own CSS (only the ones you need).
+
+```css
+:root {
+  --s2-z-loading: 2147483000;
+  --s2-z-dialog: 2147483100;
+  --s2-z-toast: 2147483200;
+  /* --s2-z-modal: 3000; */
+}
+```
+
+A `<dialog>` opened with `showModal()` sits in the browser's top layer, above any z-index (only toasts are moved into the open dialog).
+
 #### Rich-text editor (`s2.editor.js`, `S2HtmlSanitizer`)
 
 `s2.editor.js` wraps [Tiptap](https://tiptap.dev) (MIT extensions only, bundled as `vendor/tiptap.bundle.js`, about

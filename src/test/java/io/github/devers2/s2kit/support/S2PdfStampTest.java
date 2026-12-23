@@ -764,4 +764,73 @@ class S2PdfStampTest {
             assertEquals(1, doc.getNumberOfPages());
         }
     }
+
+    /** 첫 쪽에 찍힌 쪽번호의 글자·선 굵기·글꼴 | text, stroke widths and fonts of the page number on page 1 */
+    private record Drawn(String text, java.util.List<Float> strokes, java.util.Set<String> fonts) {
+    }
+
+    private Drawn drawPageNumber(PageNumber pageNumber) throws IOException {
+        var blank = dir.resolve("blank.pdf");
+        try (var doc = new PDDocument()) {
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            doc.save(blank.toFile());
+        }
+        try (var stamped = S2PdfUtil.stamp(blank, StampOptions.builder().pageNumber(pageNumber).build());
+                var doc = Loader.loadPDF(stamped.readAllBytes())) {
+            var page = doc.getPage(0);
+            var strokes = new java.util.ArrayList<Float>();
+            Object previous = null;
+            for (var token : new org.apache.pdfbox.pdfparser.PDFStreamParser(page).parse()) {
+                if (token instanceof org.apache.pdfbox.contentstream.operator.Operator op && "w".equals(op.getName())) {
+                    strokes.add(((org.apache.pdfbox.cos.COSNumber) previous).floatValue());
+                }
+                previous = token;
+            }
+            var fonts = new java.util.TreeSet<String>();
+            for (var name : page.getResources().getFontNames()) {
+                fonts.add(page.getResources().getFont(name).getName().replaceFirst("^[A-Z]{6}\\+", ""));
+            }
+            return new Drawn(pageText(doc, 1).strip(), strokes, fonts);
+        }
+    }
+
+    // 일부만 꾸미면 of(format) 을 무시하고 "n / m" 으로 찍었다.
+    @Test
+    void distinctStylesKeepTheFormat() throws IOException {
+        assertEquals("- 1 of 2 -", drawPageNumber(PageNumber.of("- %d of %d -").currentPageColor(Color.RED)).text());
+        assertEquals("Page 1", drawPageNumber(PageNumber.of("Page %d").currentPageBold()).text());
+        assertEquals("2 < 001 100%", drawPageNumber(PageNumber.of("%2$d < %1$03d 100%%").totalPageColor(Color.RED)).text());
+        // 따로 정한 구분자·접두사·접미사·전체 쪽 숨김은 형식과 함께 쓴다
+        assertEquals("[- 1 | 2 -]",
+                drawPageNumber(PageNumber.of("- %d of %d -").prefix("[").separator(" | ").suffix("]")).text());
+        assertEquals("- 1 -", drawPageNumber(PageNumber.of("- %d of %d -").showTotalPage(false)).text());
+        assertEquals("1 / 2", drawPageNumber(PageNumber.of().currentPageColor(Color.RED)).text());
+    }
+
+    // 일부만 꾸미면 공통 두께가 기본 볼드 두께로 바뀌고, bold(false) 한 부분은 오히려 공통 두께로 굵어졌다.
+    @Test
+    void distinctStylesKeepTheThickness() throws IOException {
+        assertEquals(java.util.List.of(2f, 2f, 2f),
+                drawPageNumber(PageNumber.of().thickness(2f).currentPageColor(Color.RED)).strokes());
+        assertEquals(java.util.List.of(2f, 2f),
+                drawPageNumber(PageNumber.of().thickness(2f).totalPageBold(false)).strokes());
+        assertEquals(java.util.List.of(1f, 2f, 2f),
+                drawPageNumber(PageNumber.of().thickness(2f).currentPageThickness(1f)).strokes());
+        assertEquals(java.util.List.of(), drawPageNumber(PageNumber.of().thickness(2f).bold(false)).strokes());
+        assertEquals(1, drawPageNumber(PageNumber.of().currentPageBold()).strokes().size());
+    }
+
+    // 공통 글꼴이 PDFont 면 일부에 준 글꼴 파일을 쓰지 않았다.
+    @Test
+    void partFontFileWinsOverTheCommonFont() throws IOException {
+        var file = dir.resolve("part.ttf");
+        try (var in = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            java.nio.file.Files.copy(in, file);
+        }
+        var courier = new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.COURIER);
+        assertEquals(java.util.Set.of("Courier", "LiberationSans"),
+                drawPageNumber(PageNumber.of().font(courier).currentPageFont(file)).fonts());
+    }
 }

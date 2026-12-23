@@ -31,12 +31,15 @@ html {
   box-sizing: inherit;
 }
 
+/* 겹침 순서(z-index) — 모달 3000 < 로딩 7777777(s2.loading.css) < 알림·확인 창 7777800 < 토스트 7777900.
+   화면에 더 높은 요소가 있거나 순서를 바꾸려면 그 화면의 CSS 에서 변수만 정한다: :root { --s2-z-modal: …; --s2-z-loading: …; --s2-z-dialog: …; --s2-z-toast: …; } */
+
 /* ===================================================================================================
     Modal
 =================================================================================================== */
 .s2-modal {
   position: fixed; /* 화면 전체를 덮도록 설정 */
-  z-index: 3000; /* 모달: 핸들 등 UI(~1000)보다 위, 로딩(8000)보다 아래 */
+  z-index: var(--s2-z-modal, 3000); /* 모달: 핸들 등 UI(~1000)보다 위, 로딩보다 아래 */
   left: 0;
   top: 0;
   width: 100%;
@@ -103,13 +106,14 @@ html {
   left: 50%;
   transform: translate(-50%, 0);
   width: 20rem;
+  max-width: 90vw; /* 좁은 화면에서 글자를 키워도 화면 밖으로 나가지 않게 */
   background: #ffffff;
   border-radius: 0.875rem;
   box-shadow:
     0 1rem 2.25rem rgba(15, 23, 42, 0.22),
     0 0.25rem 0.75rem rgba(15, 23, 42, 0.12),
     0 0 0.0625rem rgba(15, 23, 42, 0.18);
-  z-index: 9300; /* toast: 맨 위 — 막지 않는 짧은 안내라 alert/confirm 이 떠 있어도 가리지 않게 (모달 dialog 가 열려 있으면 S2Util._placeToast 가 그 안에 넣음) */
+  z-index: var(--s2-z-toast, 7777900); /* toast: 맨 위 — 막지 않는 짧은 안내라 alert/confirm 이 떠 있어도 가리지 않게 (모달 dialog 가 열려 있으면 S2Util._placeToast 가 그 안에 넣음) */
   overflow: hidden;
   border-left: 0.3125rem solid #2f6fde;
   animation: toast-bounce-in 0.56s ease-out; /* 내려오며 한 번 튐 — showToast 의 bounce: false 면 아래 --no-bounce */
@@ -297,7 +301,7 @@ html {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 9200; /* alert/confirm: 로딩보다 위 (토스트는 그보다 위 — 9300) */
+  z-index: var(--s2-z-dialog, 7777800); /* alert/confirm: 로딩보다 위 (토스트는 그보다 위) */
   width: 100%;
   height: 100%;
   background-color: rgba(15, 23, 42, 0.4);
@@ -335,17 +339,6 @@ html {
   to { opacity: 1; transform: scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  #alert.s2,
-  #confirm.s2,
-  #alert.s2 > div,
-  #confirm.s2 > div,
-  #alert.s2.s2-closing,
-  #confirm.s2.s2-closing {
-    animation: none;
-  }
-}
-
 #alert.s2 > div,
 #confirm.s2 > div {
   animation: s2-dialog-pop-in 160ms ease-out;
@@ -356,10 +349,22 @@ html {
     0 1.25rem 1.5625rem -0.3125rem rgba(0, 0, 0, 0.1),
     0 0.5rem 0.625rem -0.375rem rgba(0, 0, 0, 0.1),
     0 0.0625rem 0.1875rem rgba(47, 111, 222, 0.05);
-  min-width: 20rem;
+  min-width: min(20rem, 90vw); /* min() 을 모르는 브라우저(Firefox 74)는 이 줄을 건너뛴다 */
   max-width: min(30rem, 90vw); /* 최대 너비 30rem(480px) 고정 */
   width: max-content; /* 내용 너비에 맞추되 max-width에서 잘림 */
   border: 0.0625rem solid rgba(226, 232, 240, 0.8);
+}
+
+/* 위 규칙들과 우선순위가 같으므로 반드시 그 뒤에 둔다 */
+@media (prefers-reduced-motion: reduce) {
+  #alert.s2,
+  #confirm.s2,
+  #alert.s2 > div,
+  #confirm.s2 > div,
+  #alert.s2.s2-closing,
+  #confirm.s2.s2-closing {
+    animation: none;
+  }
 }
 
 #alert-title,
@@ -408,6 +413,7 @@ html {
 
 #confirm-button-wrapper {
   display: flex;
+  flex-wrap: wrap; /* 상자가 좁으면 버튼을 두 줄로 */
   justify-content: center;
   gap: 0.5rem;
   margin-top: 0.25rem;
