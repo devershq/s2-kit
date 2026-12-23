@@ -77,6 +77,7 @@
 
 ### 수정
 
+- JVM 을 끄지 않고 웹 앱만 재배포하면(톰캣의 WAR) SFTP 전송 감시(`S2TransferWatchdog`)와 업로드 재시도(`S2UploadQueue`)의 스레드가 옛 앱을 메모리에 남기던 문제 — 10초 동안 할 일이 없으면 스스로 끝납니다. SFTP 를 쓰면 앱이 멈출 때 s2-core 의 `S2ThreadUtil.shutdownCommonExecutor()` 도 부르십시오.
 - `S2FileUtil.move(…, overwrite=false)` 가 리눅스에서 기존 파일을 덮어쓰던 문제 — 이제 `FileAlreadyExistsException`.
 - `S2FileUtil.copy`·`move`: 디렉토리를 자기 하위로 복사하면 끝없이 폴더를 만들던 문제(이제 예외), 파일이 같은 이름의 빈 디렉토리를 지우고 대신하던 문제(이제 `FileAlreadyExistsException`).
 - `S2FileManagerImpl` 덮어쓰기: 저장 도중 실패하면 기존 파일이 일부만 쓰인 파일로 바뀌던 문제 — 임시 파일에 다 쓴 뒤 바꾼다.

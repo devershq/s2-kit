@@ -59,6 +59,9 @@ public final class S2TransferWatchdog {
             return thread;
         });
         executor.setRemoveOnCancelPolicy(true); // 끝난 전송의 점검 작업이 큐에 쌓이지 않도록
+        // 점검할 전송이 없으면 스레드를 끝낸다 — 계속 살아 있으면 JVM 을 끄지 않고 재배포할 때 옛 앱이 메모리에 남는다
+        executor.setKeepAliveTime(10, TimeUnit.SECONDS);
+        executor.allowCoreThreadTimeOut(true);
         return executor;
     }
 

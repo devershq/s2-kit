@@ -108,6 +108,9 @@ public final class S2UploadQueue implements AutoCloseable {
             return thread;
         });
         timer.setRemoveOnCancelPolicy(true);
+        // 기다리는 재시도가 없으면 스레드를 끝낸다 — 계속 살아 있으면 JVM 을 끄지 않고 재배포할 때 옛 앱이 메모리에 남는다
+        timer.setKeepAliveTime(10, TimeUnit.SECONDS);
+        timer.allowCoreThreadTimeOut(true);
         return timer;
     }
 

@@ -154,6 +154,18 @@ class S2UploadQueueTest {
         }
     }
 
+    /** 끝나지 않는 정적 스레드는 JVM 을 끄지 않고 재배포할 때 옛 앱을 메모리에 붙든다. */
+    @Test
+    void sharedTimersEndTheirThreadWhenIdle() throws Exception {
+        for (var field : new java.lang.reflect.Field[] { S2UploadQueue.class.getDeclaredField("RETRY_TIMER"),
+                io.github.devers2.s2kit.file.impl.S2TransferWatchdog.class.getDeclaredField("WATCHDOG") }) {
+            field.setAccessible(true);
+            var timer = (java.util.concurrent.ScheduledThreadPoolExecutor) field.get(null);
+            assertTrue(timer.allowsCoreThreadTimeOut(), field.getName());
+            assertTrue(timer.getKeepAliveTime(TimeUnit.SECONDS) <= 10, field.getName());
+        }
+    }
+
     @Test
     void retriesStopAtMaxAttempts() throws Exception {
         var manager = new TestManager();

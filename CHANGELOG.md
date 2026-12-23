@@ -100,6 +100,7 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 
 ### Fixed
 
+- When a web application was redeployed without restarting the JVM (a WAR on Tomcat), the threads of the SFTP transfer watchdog (`S2TransferWatchdog`) and of the upload retries (`S2UploadQueue`) kept the old application in memory. They now end by themselves after 10 idle seconds. If you use SFTP, also call `S2ThreadUtil.shutdownCommonExecutor()` from s2-core as the application stops.
 - `S2FileUtil.move(…, overwrite=false)` overwrote an existing file on Linux — it now throws `FileAlreadyExistsException`.
 - `S2FileUtil.copy`/`move`: copying a directory into itself created folders endlessly (now an exception), and a file replaced an empty directory of the same name (now `FileAlreadyExistsException`).
 - `S2FileManagerImpl` overwrite: a failure while saving left the existing file partially written — the data is now written to a temporary file that then replaces the target.
