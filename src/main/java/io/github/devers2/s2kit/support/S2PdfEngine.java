@@ -462,14 +462,29 @@ final class S2PdfEngine {
             hasNextPage = true;
         }
 
-        var pdfRenderer = new PDFRenderer(document);
-        var image = pdfRenderer.renderImageWithDPI(pageNo - 1, dpi == null ? 300 : dpi, ImageType.RGB);
+        var image = renderPage(document, pageNo, dpi == null ? 300 : dpi);
         ImageIO.write(
                 image, !"jpeg".equalsIgnoreCase(imageFormat) && !"jpg".equalsIgnoreCase(imageFormat)
                         ? "png"
                         : imageFormat,
                 imagePath.toFile());
         return hasNextPage;
+    }
+
+    /** 쪽을 그린다. 픽셀 수가 {@link S2ImageUtil#MAX_PIXELS}를 넘을 만큼 큰 쪽은 메모리가 부족하지 않게 해상도를 낮춘다. */
+    private static BufferedImage renderPage(PDDocument document, int pageNo, float dpi) throws IOException {
+        var box = document.getPage(pageNo - 1).getCropBox();
+        var pixels = box.getWidth() * (double) box.getHeight() * Math.pow(dpi / 72.0, 2);
+        if (pixels > S2ImageUtil.MAX_PIXELS) {
+            var limited = (float) (dpi * Math.sqrt(S2ImageUtil.MAX_PIXELS / pixels));
+            if (S2Util.isKorean()) {
+                logger.warn("{}쪽이 너무 커서 해상도를 낮춰 이미지로 바꿉니다: {}dpi → {}dpi", pageNo, dpi, limited);
+            } else {
+                logger.warn("Page {} is too large; rendering it at a lower resolution: {}dpi -> {}dpi", pageNo, dpi, limited);
+            }
+            dpi = limited;
+        }
+        return new PDFRenderer(document).renderImageWithDPI(pageNo - 1, dpi, ImageType.RGB);
     }
 
     /**
@@ -591,8 +606,7 @@ final class S2PdfEngine {
             hasNextPage = true;
         }
 
-        var pdfRenderer = new PDFRenderer(document);
-        var image = pdfRenderer.renderImageWithDPI(pageNo - 1, dpi == null ? 300 : dpi, ImageType.RGB);
+        var image = renderPage(document, pageNo, dpi == null ? 300 : dpi);
 
         try (var outputStream = new ByteArrayOutputStream()) {
             ImageIO.write(

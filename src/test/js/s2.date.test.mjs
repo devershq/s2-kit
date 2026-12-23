@@ -53,6 +53,17 @@ test('fractional month difference is measured between the neighbouring month anc
   near(S2Date('2025-03-30').diff('2025-01-31', 'month', true), 2 - 1 / 31); // 월말 보정: 2/28 ~ 3/31
 });
 
+test('fractional year difference keeps the part below a month', () => {
+  for (const options of [undefined, { tz: 'utc' }]) {
+    const diff = (a, b) => S2Date(a, 'YYYY-MM-DD').diff(S2Date(b, 'YYYY-MM-DD'), 'year', true, options);
+    assert.ok(Math.abs(diff('2026-01-20', '2025-01-01') - (12 + 19 / 31) / 12) < 1e-9);
+    assert.equal(diff('2026-01-01', '2025-01-01'), 1);
+    // 서울 자정은 UTC 로 전날 15시라 6월 30일 → 12월 31일이 되어 딱 떨어지지 않는다
+    if (!options) assert.equal(diff('2025-01-01', '2026-07-01'), -1.5);
+  }
+  assert.equal(S2Date('2026-12-31').diff('2025-01-01', 'year'), 1);
+});
+
 test('the fraction never changes the whole month difference', () => {
   const start = S2Date('2024-01-31');
   for (let i = -800; i <= 800; i++) {

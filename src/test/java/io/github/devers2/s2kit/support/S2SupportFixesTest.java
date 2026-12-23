@@ -2,10 +2,12 @@ package io.github.devers2.s2kit.support;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
@@ -19,8 +21,12 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import javax.imageio.ImageIO;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.devers2.s2util.exception.S2RuntimeException;
 
 /**
  * Regression tests for defects found in the full code review of the support package.
@@ -168,5 +174,193 @@ class S2SupportFixesTest {
             }
         }
         return out.toByteArray();
+    }
+
+    // 쿼리를 자르기 전의 첫 경로를 써서 인자가 하나면 쿼리가 두 번 붙었고, file:/home/x 는 첫 폴더를 서버 이름으로 보고 버렸다.
+    @Test
+    void joinPathsKeepsTheQueryOnceAndEveryFileFolder() {
+        assertEquals("/a?x=1", S2FileUtil.joinPaths("/a?x=1"));
+        assertEquals("https://h/a?x=1#top", S2FileUtil.joinPaths("https://h/a?x=1#top"));
+        assertEquals("https://h/a/b?x=1", S2FileUtil.joinPaths("https://h/a", "b?x=1"));
+        assertEquals("file:///home/user/x/y", S2FileUtil.joinPaths("file:/home/user/x", "y"));
+        assertEquals("file:///home/user/x/y", S2FileUtil.joinPaths("file:///home/user/x", "y"));
+        assertEquals("file:///dir/dir2", S2FileUtil.joinPaths("file://dir", "dir2"));
+        assertEquals("file:///root/dir", S2FileUtil.joinPaths("file://", "/root", "dir"));
+        assertEquals("http://h/a", S2FileUtil.joinPaths("http:/h", "a"));
+    }
+
+    // 덮어쓰다 실패하면 기존 파일까지 지웠다.
+    @Test
+    void streamToFileKeepsTheOldFileWhenItFails() throws IOException {
+        var target = Files.writeString(dir.resolve("keep.txt"), "original");
+        var brokenStream = new java.io.InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("connection lost");
+            }
+        };
+        assertThrows(S2RuntimeException.class, () -> S2FileUtil.streamToFile(brokenStream, target));
+        assertThrows(S2RuntimeException.class, () -> S2FileUtil.streamToFile(
+                new java.io.InputStreamReader(brokenStream, StandardCharsets.UTF_8), target));
+        assertEquals("original", Files.readString(target));
+
+        S2FileUtil.streamToFile(new java.io.StringReader("새 내용"), target);
+        assertEquals("새 내용", Files.readString(target));
+        try (var files = Files.list(dir)) {
+            assertEquals(1, files.count(), "no temporary file is left");
+        }
+    }
+
+    // 임시 파일을 새 파일로 바꿔 넣어, 다른 사용자도 읽을 수 있는 권한이 됐다.
+    @Test
+    void tempFilesStayPrivate() throws IOException {
+        for (var file : List.of(S2FileUtil.streamToTempFile(new java.io.ByteArrayInputStream(new byte[] { 1 })),
+                S2FileUtil.streamToTempFile(new java.io.StringReader("x")))) {
+            try {
+                assertEquals(1, Files.size(file));
+                if (Files.getFileStore(file).supportsFileAttributeView("posix")) {
+                    assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file)));
+                }
+            } finally {
+                Files.delete(file);
+            }
+        }
+    }
+
+    private static byte[] zip(Charset nameCharset, String... names) throws IOException {
+        var out = new ByteArrayOutputStream();
+        try (var zip = new ZipOutputStream(out, nameCharset)) {
+            for (var name : names) {
+                zip.putNextEntry(new ZipEntry(name));
+                zip.write('x');
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
+    // 윈도우 탐색기 등이 만든 ZIP 은 한글 이름을 CP949 로 넣어 풀 수 없었다.
+    @Test
+    void unzipReadsUtf8AndCp949Names() throws IOException {
+        var names = new String[] { "한글 폴더/보고서.txt", "똠방각하.txt", "plain.txt" };
+        for (var charset : List.of(Charset.forName("MS949"), StandardCharsets.UTF_8)) {
+            var archive = zip(charset, names);
+            var out = dir.resolve(charset.name());
+            S2FileUtil.unzipFiles(new java.io.ByteArrayInputStream(archive), out);
+            for (var name : names) {
+                assertEquals("x", Files.readString(out.resolve(name)), charset + " " + name);
+            }
+            assertEquals("zip", S2FileUtil.detectExtension(archive));
+            assertEquals("zip", S2FileUtil.detectExtension(Files.write(dir.resolve(charset + ".bin"), archive)));
+        }
+        // EFS 표시(UTF-8)가 있는 라틴 문자 이름이 CP949 로 잘못 읽히지 않는다
+        S2FileUtil.unzipFiles(new java.io.ByteArrayInputStream(zip(StandardCharsets.UTF_8, "é.txt")), dir.resolve("latin"));
+        assertTrue(Files.exists(dir.resolve("latin/é.txt")));
+        // 밖으로 나가는 이름은 CP949 여도 막는다
+        var slip = zip(Charset.forName("MS949"), "../한글.txt");
+        assertThrows(S2RuntimeException.class,
+                () -> S2FileUtil.unzipFiles(new java.io.ByteArrayInputStream(slip), dir.resolve("slip")));
+    }
+
+    // 기준 폴더가 루트 위를 가리키면 NullPointerException 이었다.
+    @Test
+    void resolveRemoteWithinRefusesABaseAboveTheRoot() {
+        assertThrows(S2RuntimeException.class, () -> S2FileUtil.resolveRemoteWithin("/../a", "x.txt"));
+        assertEquals("/a/x.txt", S2FileUtil.resolveRemoteWithin("/b/../a", "x.txt"));
+    }
+
+    // '?' 없이 '=' 가 든 경로를 통째로 쿼리로 읽어 '/' 까지 인코딩했다.
+    @Test
+    void aPathWithAnEqualsSignIsNotAQuery() {
+        var page = Map.entry("page", "2");
+        assertEquals("/list;jsessionid=1?page=2", S2QueryStringUtil.queryStringFromEntries("/list;jsessionid=1", page));
+        assertEquals("list.do;jsessionid=1?page=2", S2QueryStringUtil.queryStringFromEntries("list.do;jsessionid=1", page));
+        assertEquals("/tag/a=b/list?page=2#top", S2QueryStringUtil.queryStringFromEntries("/tag/a=b/list#top", page));
+        assertEquals("https://h/a&b?page=2", S2QueryStringUtil.queryStringFromEntries("https://h/a&b", page));
+        // 쿼리 문자열만 준 경우는 그대로
+        assertEquals("a=%2Fx%2Fy&page=2", S2QueryStringUtil.queryStringFromEntries("a=/x/y", page));
+        assertEquals("wrong=&x=y&page=2", S2QueryStringUtil.queryStringFromEntries("wrong&x=y", page));
+    }
+
+    // 접두어만 보아 다른 경로·다른 사이트로 읽히는 주소가 통과했다.
+    @Test
+    void imageSourcesCannotLeaveTheAllowedPrefix() {
+        var files = S2HtmlSanitizer.editor("/files/");
+        var root = S2HtmlSanitizer.editor("/");
+        for (var src : List.of("/files/../logout", "/files/%2e%2E/logout", "/files/a/.%2e/../x", "/files/..\\logout",
+                "/files/..?x", "/files/.\t./logout")) {
+            assertEquals("", files.sanitize("<img src=\"" + src + "\">"), src);
+        }
+        for (var src : List.of("/\\evil.example/x", "/\t/evil.example/x", "/\n/evil.example/x", "//evil.example/x")) {
+            assertEquals("", root.sanitize("<img src=\"" + src + "\">"), src);
+        }
+        for (var src : List.of("/files/a..b.png", "/files/...png", "/files/a.png?next=../x", "/files/한글 사진.png")) {
+            assertEquals("<img src=\"" + src + "\">", files.sanitize("<img src=\"" + src + "\">"), src);
+        }
+    }
+
+    // 결과 형식을 지정해도 원본 확장자로 먼저 저장해, ImageIO 가 못 쓰는 확장자(jfif)는 jpg 로도 바꾸지 못했다.
+    @Test
+    void jfifAndSixteenBitGrayBecomeJpeg() throws IOException {
+        var photo = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        var jfif = dir.resolve("a.jfif");
+        assertTrue(ImageIO.write(photo, "jpg", jfif.toFile()));
+        assertEquals("jpg", S2ImageUtil.convertImage(jfif, null, null, true, null, null, "jpg", null, null, false)
+                .getExtension());
+        var small = S2ImageUtil.imageResize(jfif, 4, 4, true, null, "small.jfif", false);
+        assertEquals(4, ImageIO.read(small.getFile().toFile()).getWidth());
+
+        var gray = new BufferedImage(8, 8, BufferedImage.TYPE_USHORT_GRAY);
+        for (int i = 0; i < 64; i++) {
+            gray.getRaster().setSample(i % 8, i / 8, 0, 0x8000);
+        }
+        var png = dir.resolve("gray.png");
+        assertTrue(ImageIO.write(gray, "png", png.toFile()));
+        var jpg = S2ImageUtil.convertImage(png, null, null, true, null, null, "jpg", null, null, false);
+        var level = ImageIO.read(jpg.getFile().toFile()).getRaster().getSample(4, 4, 0);
+        assertEquals(128, level, 3, "the brightness is kept");
+    }
+
+    // 다 푼 뒤에 크기를 검사해, 작은 파일이 메모리를 수백 MB 쓰게 할 수 있었다.
+    @Test
+    void drawCoverChecksTheSizeBeforeDecoding() throws IOException {
+        var out = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_BYTE_GRAY), "png", out));
+        var huge = java.nio.ByteBuffer.wrap(out.toByteArray());
+        huge.putInt(16, 12_000).putInt(20, 12_000); // IHDR 의 너비·높이 (1억 4400만 픽셀)
+        var crc = new java.util.zip.CRC32();
+        crc.update(huge.array(), 12, 17);
+        huge.putInt(29, (int) crc.getValue());
+
+        var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        var canvas = S2Canvas.create(10, 10, java.awt.Color.WHITE);
+        canvas.drawCover(out.toByteArray(), 0, 0, 10, 10); // 클래스 읽기 등을 먼저 끝낸다
+        var before = threads.getCurrentThreadAllocatedBytes();
+        canvas.drawCover(huge.array(), 0, 0, 10, 10);
+        var allocated = threads.getCurrentThreadAllocatedBytes() - before;
+        assertTrue(allocated < 20_000_000, allocated + " bytes allocated");
+    }
+
+    // 픽셀 한도가 없어 큰 쪽을 기본 300dpi 로 바꾸면 메모리가 부족했다.
+    @Test
+    void hugePdfPagesAreRenderedWithinThePixelLimit() throws IOException {
+        var pdf = new ByteArrayOutputStream();
+        try (var document = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            document.addPage(new org.apache.pdfbox.pdmodel.PDPage(new org.apache.pdfbox.pdmodel.common.PDRectangle(14_400, 7_200)));
+            document.addPage(new org.apache.pdfbox.pdmodel.PDPage(new org.apache.pdfbox.pdmodel.common.PDRectangle(72, 144)));
+            document.save(pdf);
+        }
+        var file = dir.resolve("p.png");
+        assertTrue(S2PdfUtil.pdfToImage(pdf.toByteArray(), 1, file, 300, "png"));
+        try (var input = ImageIO.createImageInputStream(file.toFile())) {
+            var reader = ImageIO.getImageReaders(input).next();
+            reader.setInput(input);
+            long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
+            assertTrue(pixels <= S2ImageUtil.MAX_PIXELS && pixels > S2ImageUtil.MAX_PIXELS * 0.99, pixels + " pixels");
+            assertEquals(2.0, (double) reader.getWidth(0) / reader.getHeight(0), 0.001);
+        }
+        try (var image = S2PdfUtil.pdfToImage(pdf.toByteArray(), 2, 300, "png", null)) {
+            assertEquals(300, ImageIO.read(image).getWidth(), "ordinary pages keep the requested resolution");
+        }
     }
 }

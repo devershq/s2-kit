@@ -328,7 +328,7 @@ public class S2PdfUtil {
      * @param pdfFile     PDF 파일
      * @param pageNo      변환할 페이지 번호
      * @param imagePath   변환 결과 이미지 경로
-     * @param dpi         변환 이미지 해상도
+     * @param dpi         변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat 변환 이미지 포멧(확장자)
      * @return 변환한 페이지의 다음 페이지가 존재하는지 여부
      */
@@ -343,7 +343,7 @@ public class S2PdfUtil {
      * @param pdfData           PDF InputStream
      * @param pageNo            변환할 페이지 번호
      * @param imagePath         변환 결과 이미지 경로
-     * @param dpi               변환 이미지 해상도
+     * @param dpi               변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat       변환 이미지 포멧(확장자)
      * @param shouldCloseStream inputStream 을 닫을지 여부
      * @return 변환한 페이지의 다음 페이지가 존재하는지 여부
@@ -360,7 +360,7 @@ public class S2PdfUtil {
      * @param pdfData     PDF byte[]
      * @param pageNo      변환할 페이지 번호
      * @param imagePath   변환 결과 이미지 경로
-     * @param dpi         변환 이미지 해상도
+     * @param dpi         변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat 변환 이미지 포멧(확장자)
      * @return 변환한 페이지의 다음 페이지가 존재하는지 여부
      */
@@ -374,7 +374,7 @@ public class S2PdfUtil {
      *
      * @param pdfFile             PDF 파일
      * @param pageNo              변환할 페이지 번호
-     * @param dpi                 변환 이미지 해상도
+     * @param dpi                 변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat         변환 이미지 포멧(확장자)
      * @param hasNextPageConsumer 함수형 인터페이스(변환한 페이지의 다음 페이지가 존재하는지 여부)
      * @return 변환한 이미지 InputStream
@@ -390,7 +390,7 @@ public class S2PdfUtil {
      *
      * @param pdfData             PDF InputStream
      * @param pageNo              변환할 페이지 번호
-     * @param dpi                 변환 이미지 해상도
+     * @param dpi                 변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat         변환 이미지 포멧(확장자)
      * @param hasNextPageConsumer 함수형 인터페이스(변환한 페이지의 다음 페이지가 존재하는지 여부)
      * @param shouldCloseStream   inputStream 을 닫을지 여부
@@ -407,7 +407,7 @@ public class S2PdfUtil {
      *
      * @param pdfData             PDF byte[]
      * @param pageNo              변환할 페이지 번호
-     * @param dpi                 변환 이미지 해상도
+     * @param dpi                 변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat         변환 이미지 포멧(확장자)
      * @param hasNextPageConsumer 함수형 인터페이스(변환한 페이지의 다음 페이지가 존재하는지 여부)
      * @return 변환한 이미지 InputStream

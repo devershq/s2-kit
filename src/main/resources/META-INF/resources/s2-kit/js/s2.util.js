@@ -110,8 +110,15 @@ const CONFIG_VALUE_VALIDATORS = {
     typeof v === 'boolean' ||
     v === 'true' ||
     v === 'false',
+  ignoreStatus: (v) =>
+    v === undefined ||
+    v === null ||
+    v === '' ||
+    typeof v === 'boolean' ||
+    v === 'true' ||
+    v === 'false',
   timeout: (v) => v === undefined || v === null || v === '' || (typeof v !== 'object' && !isNaN(v)),
-  headers: (v) => v === undefined || v === null || (typeof v === 'object' && !Array.isArray(v))
+  headers: (v) => v === undefined || v === null || v === '' || (typeof v === 'object' && !Array.isArray(v))
 };
 
 // S2Util.fetch()의 responseType으로 인식되는 값 목록. 이 목록에 없는 값이 들어오면 JSON으로 처리하되 콘솔에 경고를 남긴다.
@@ -785,23 +792,27 @@ export const S2Util = {
       return [];
     }
 
-    // HTML 문자열의 시작 부분을 효율적으로 확인하기 위해 최대 7글자만 추출한다.
-    const htmlPrefix = trimmedHtml.substring(0, Math.min(trimmedHtml.length, 7)).toLowerCase();
+    // 첫 태그 이름으로 감쌀 부모를 정한다. (앞 글자만 보면 thead 가 th 로, link 가 li 로 잡힌다)
+    const firstTag = /^<([a-z][a-z0-9]*)/i.exec(trimmedHtml);
+    const tagName = firstTag ? firstTag[1].toLowerCase() : '';
 
     let containerHtml;
     let extractionSelector;
 
     // DOMParser 사용을 위해 비표준 태그를 보정한다. (테이블 파편화 문제 해결)
-    if (htmlPrefix.startsWith('<tbody')) {
+    if (['thead', 'tbody', 'tfoot', 'caption', 'colgroup'].includes(tagName)) {
       containerHtml = `<table>${trimmedHtml}</table>`;
       extractionSelector = 'table';
-    } else if (htmlPrefix.startsWith('<tr')) {
+    } else if (tagName === 'col') {
+      containerHtml = `<table><colgroup>${trimmedHtml}</colgroup></table>`;
+      extractionSelector = 'table > colgroup';
+    } else if (tagName === 'tr') {
       containerHtml = `<table><tbody>${trimmedHtml}</tbody></table>`;
       extractionSelector = 'table > tbody';
-    } else if (htmlPrefix.startsWith('<td') || htmlPrefix.startsWith('<th')) {
+    } else if (tagName === 'td' || tagName === 'th') {
       containerHtml = `<table><tbody><tr>${trimmedHtml}</tr></tbody></table>`;
-      extractionSelector = 'table > tbody >tr';
-    } else if (htmlPrefix.startsWith('<li')) {
+      extractionSelector = 'table > tbody > tr';
+    } else if (tagName === 'li') {
       containerHtml = `<ul>${trimmedHtml}</ul>`;
       extractionSelector = 'ul';
     } else {
@@ -837,9 +848,11 @@ export const S2Util = {
    * @property {number} [timeout = 600000] 응답 대기 시간 (밀리초). 기본 10분(600000ms).
    * @property {boolean} [showOverlay = false] 응답 대기 로딩 오버레이 표시 여부
    * @property {boolean} [hideLoading = false] 응답 대기 로딩 표시 숨김 여부
+   * @property {boolean} [ignoreStatus = false] 응답 JSON 의 최상위 status 를 처리 결과로 보지 않을지 여부. 기본은 status(문자열이면 그 값, 객체면 status.result)가
+   * 'SUCCESS' 가 아니면 실패로 처리하므로, status 가 업무 데이터인 응답(예: { status: 'ACTIVE' })을 받을 때 true 로 지정한다.
    * @property {object} [headers] 요청에 추가할 커스텀 HTTP 헤더(예: Authorization). 내부 기본 헤더(X-S2-Request, Content-Type)와 병합되며, 동일한 키가 있으면 이 값으로 덮어쓴다.
    *
-   * ⚠️ 위 속성명(method, dataType, responseType, disableDefaultErrorHandler, timeout, showOverlay, hideLoading, headers)은
+   * ⚠️ 위 속성명(method, dataType, responseType, disableDefaultErrorHandler, timeout, showOverlay, hideLoading, ignoreStatus, headers)은
    * fetch 동작 제어를 위해 예약되어 있으므로, param에 이 이름과 동일한 실제 데이터 필드를 담으면 요청 설정값으로 해석되어
    * 서버로 전송되는 데이터에서 제외된다. 실제 데이터에 이 이름이 필요하다면 서버 측 필드명을 다르게 지정해야 한다.
    *
@@ -910,6 +923,7 @@ export const S2Util = {
       'timeout',
       'showOverlay',
       'hideLoading',
+      'ignoreStatus',
       'headers'
     ];
 
@@ -975,6 +989,7 @@ export const S2Util = {
     const timeout = config.timeout;
     const showOverlay = config.showOverlay;
     const hideLoading = config.hideLoading;
+    const ignoreStatus = config.ignoreStatus === true || config.ignoreStatus === 'true';
     const customHeaders = config.headers;
 
     // 타임아웃 설정 (param.timeout 이 없다면 기본 10분)
@@ -1019,7 +1034,10 @@ export const S2Util = {
             break;
           case 'QueryString':
             if (param) {
-              option['body'] = param;
+              // 문자열 그대로 보내면 text/plain 이 되어 서버가 매개변수로 읽지 못한다
+              const params = new URLSearchParams(param);
+              option['body'] =
+                dataType === 'JSON' ? JSON.stringify(S2Util._entriesToJson(params)) : params;
             }
             break;
         }
@@ -1038,11 +1056,16 @@ export const S2Util = {
             break;
           case 'QueryString':
             if (param) {
+              // '#' 뒤(해시)에 붙으면 서버로 가지 않으므로 그 앞에 넣는다
+              const hashIdx = url.indexOf('#');
+              const hash = hashIdx > -1 ? url.substring(hashIdx) : '';
+              url = hashIdx > -1 ? url.substring(0, hashIdx) : url;
               if (url.indexOf('?') !== -1) {
                 url += param.startsWith('&') ? param : `&${param}`;
               } else {
                 url += param.startsWith('?') ? param : `?${param}`;
               }
+              url += hash;
             }
             break;
         }
@@ -1177,7 +1200,7 @@ export const S2Util = {
 
           if (S2Util.isJSON(data)) {
             let ok = true;
-            if (Object.prototype.hasOwnProperty.call(data, 'status')) {
+            if (!ignoreStatus && Object.prototype.hasOwnProperty.call(data, 'status')) {
               if (typeof data.status === 'string') {
                 ok = data.status === 'SUCCESS';
               } else if (S2Util.isJSON(data.status)) {
@@ -1452,8 +1475,9 @@ export const S2Util = {
 
           // <option> 요소 생성
           const optionElement = document.createElement('option');
-          optionElement.value = value || '';
-          optionElement.textContent = label || value;
+          // 0 은 값이 있는 것으로 본다
+          optionElement.value = value || value === 0 ? value : '';
+          optionElement.textContent = label || label === 0 ? label : value;
 
           // S2Util.replaceChildren에 전달할 Node 객체 배열로 반환
           return optionElement;
@@ -1461,7 +1485,7 @@ export const S2Util = {
 
         S2Util.replaceChildren(target, optionElements, { isAppend: true });
 
-        if (option.initVal) {
+        if (option.initVal || option.initVal === 0) {
           target.value = option.initVal;
         }
       }
@@ -1501,13 +1525,18 @@ export const S2Util = {
     return data && Array.isArray(data);
   },
   /**
-   * 주어진 숫자에 천 단위 구분 기호(쉼표)를 추가하여 문자열로 반환한다.
+   * 주어진 숫자에 천 단위 구분 기호(쉼표)를 추가하여 문자열로 반환한다. 소수부에는 넣지 않으며, null·undefined 는 빈 문자열이다.
    *
    * @param {number|string} number - 쉼표를 추가할 숫자 또는 숫자형 문자열.
    * @returns {string} - 쉼표가 추가된 문자열.
    */
   comma(number) {
-    return number.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    if (number === null || number === undefined) {
+      return '';
+    }
+    return number
+      .toString()
+      .replace(/(\.\d+)|\B(?=(\d{3})+(?!\d))/g, (match, fraction) => fraction || ',');
   },
   /**
    * 페이징 정보를 기반으로 HTML 페이지네이션 마크업을 생성한다.
@@ -1918,7 +1947,9 @@ export const S2Util = {
                     }
                   } else {
                     const valueLength = element.value.trim().length;
-                    if (check === 'length' && length !== valueLength) {
+                    if (valueLength === 0) {
+                      // 빈 값은 required 가 맡는다 (선택 입력칸을 비워 둘 수 있게)
+                    } else if (check === 'length' && length !== valueLength) {
                       checkValid = false;
                       checkMessage = _josa(title, '은', ` ${length}자리를 입력해야 합니다.`);
                     } else if (check === 'maxlength' && length < valueLength) {
@@ -2023,6 +2054,20 @@ export const S2Util = {
                   case 'CHK_EMAIL':
                     // 이메일 (4자 이상 도메인(.info 등)과 name+tag 형식도 허용)
                     mask = /^[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}$/;
+                    break;
+                  default:
+                    // 직접 쓴 정규식 문자열. 정규식이 아니거나 없는 CHK_ 이름이면 검사하지 않는다
+                    if (mask) {
+                      try {
+                        if (mask.startsWith('CHK_')) {
+                          throw new Error('unknown mask name');
+                        }
+                        mask = new RegExp(mask);
+                      } catch (e) {
+                        console.warn(`S2Util.validate: mask '${mask}' 를 쓸 수 없어 검사하지 않습니다.`, e);
+                        mask = null;
+                      }
+                    }
                     break;
                 }
 
@@ -2353,22 +2398,30 @@ export const S2Util = {
    * {id: 'u1', role: ['admin', 'user']} 반환
    */
   formDataToJson(formData) {
+    return S2Util.isFormData(formData) ? S2Util._entriesToJson(formData) : {};
+  },
+  /**
+   * @private
+   * FormData·URLSearchParams 의 항목을 객체로 바꾼다. 같은 키가 여러 번 나오면 배열로 묶는다(빈 문자열도 값으로 센다).
+   * @param {FormData|URLSearchParams} entries 변환할 항목
+   * @returns {object} 변환된 객체
+   */
+  _entriesToJson(entries) {
     const json = {};
-    if (S2Util.isFormData(formData)) {
-      formData.forEach((value, key) => {
-        if (json[key]) {
-          if (!Array.isArray(json[key])) json[key] = [json[key]];
-          json[key].push(value);
-        } else {
-          json[key] = value;
-        }
-      });
-    }
+    entries.forEach((value, key) => {
+      if (Object.prototype.hasOwnProperty.call(json, key)) {
+        if (!Array.isArray(json[key])) json[key] = [json[key]];
+        json[key].push(value);
+      } else {
+        json[key] = value;
+      }
+    });
     return json;
   },
   /**
    * 주어진 JSON 객체 또는 JSON 문자열을 FormData 객체로 변환한다.
    * JSON 값이 배열일 경우, FormData에 동일한 키(name)로 값을 반복하여 추가함으로써 멀티 파트 데이터 형식에 대응한다.
+   * null·undefined 는 넣지 않는다 (넣으면 'null'·'undefined' 라는 글자로 전송됨).
    *
    * @param {object|string} json - FormData로 변환할 대상 JSON 객체 또는 JSON 문자열.
    * @returns {FormData} - 변환된 FormData 객체. 유효한 JSON이 아니거나 변환에 실패하면 빈 FormData 객체를 반환한다.
@@ -2390,11 +2443,11 @@ export const S2Util = {
       }
 
       for (const [key, value] of Object.entries(parsedJson)) {
-        if (Array.isArray(value)) {
-          value.forEach((item) => formData.append(key, item));
-        } else {
-          formData.append(key, value);
-        }
+        (Array.isArray(value) ? value : [value]).forEach((item) => {
+          if (item !== null && item !== undefined) {
+            formData.append(key, item);
+          }
+        });
       }
     }
     return formData;
@@ -2515,7 +2568,8 @@ export const S2Util = {
             vJSONObject[vCheckString] = '';
           }
         }
-      } else if (paramQueryString.indexOf('=') > -1) {
+      } else if (/^[^/;=]*=/.test(paramQueryString)) {
+        // ('=' 앞에 '/' 나 ';' 가 있으면 쿼리가 아니라 경로다. 예: '/tag/a=b', '/list;jsessionid=1')
         // 기존 문자열이 쿼리문자열이라면 새로 추가할 매개변수와 중복 키값을 확인하기 위한 변수에 담는다.
         vQueryString = paramQueryString;
       } else {
@@ -2539,7 +2593,9 @@ export const S2Util = {
           );
           const paramValue =
             eqIdx > -1 ? S2Util._decodeQueryComponent(params[idx].substring(eqIdx + 1)) : '';
-          const prevValue = vJSONObject[paramKey];
+          const prevValue = Object.prototype.hasOwnProperty.call(vJSONObject, paramKey)
+            ? vJSONObject[paramKey]
+            : undefined;
           if (prevValue !== undefined) {
             if (!Array.isArray(prevValue)) {
               vJSONObject[paramKey] = [prevValue];

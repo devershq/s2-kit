@@ -76,6 +76,20 @@
 - `S2UploadQueue`: 전송 중 `Error`(선택 라이브러리 누락 등)가 나면 future 가 끝나지 않고 대기 자리를 돌려주지 않던 문제.
 - `S2ServletUtil.getClientIp(request, trustedProxies)`: `X-Forwarded-For` 가 여러 줄이면 첫 줄만 읽어 클라이언트가 IP 를 속일 수 있던 문제.
 - `S2Date.diff(…, 'month', true)`: 소수 개월이 한 달까지 어긋나고 부호가 바뀌던 문제(1/15 → 2/10 이 -0.18, 이제 0.84).
+- `S2FileUtil.streamToFile`: 저장 도중 실패하면 덮어쓰려던 기존 파일까지 지우던 문제 — 다 쓴 뒤 바꾼다. `streamToTempFile` 의 임시 파일은 본인만 읽는 권한을 유지한다.
+- `S2FileUtil.unzipFiles`·`detectExtension`: 항목 이름이 CP949 인 ZIP(윈도우에서 만든 한글 이름)을 읽지 못하던 문제.
+- `S2FileUtil.joinPaths`: 인자가 하나면 쿼리가 두 번 붙던 문제, `file:/home/x` 의 첫 폴더가 빠지던 문제. `resolveRemoteWithin`: 기준 경로가 루트 위를 가리킬 때 `NullPointerException` 대신 `S2RuntimeException`.
+- `S2RestApiUtil.callApi`: 이미 인코딩된 URL(`%20` 등)을 한 번 더 인코딩하고, URL 의 중괄호를 템플릿 변수로 읽어 실패하던 문제.
+- `S2QueryStringUtil.queryStringFromEntries`·`S2Util.jsonToQueryString`: `=` 가 든 경로(`/list;jsessionid=1`, `/tag/a=b`)를 쿼리로 읽던 문제.
+- `S2ImageUtil.convertImage`: 형식을 지정해도 원본 형식으로 먼저 저장해 `.jfif` 를 바꾸지 못하던 문제, 16비트 회색 이미지를 JPEG 로 저장하지 못하던 문제.
+- `S2PdfUtil.pdfToImage`: 아주 큰 쪽에서 메모리가 부족하던 문제 — 1억 픽셀을 넘지 않게 해상도를 낮춘다(WARN 로그).
+- `S2Canvas.drawCover`: 이미지를 풀기 전에 크기부터 검사한다(작은 파일이 메모리를 수백 MB 쓰게 할 수 있었음).
+- `S2HtmlSanitizer`: 허용한 접두어로 시작하지만 다른 곳으로 읽히는 사진 주소(`/files/../`, `/\evil.com`, 탭·줄바꿈이 든 주소)를 지운다.
+- `S2Util.fetch`: 쿼리 문자열로 준 POST·PUT·PATCH 매개변수를 폼으로(`dataType` 이 `JSON` 이면 JSON 으로) 보낸다(전에는 `text/plain`). 해시가 있는 URL 의 매개변수를 해시 앞에 넣고, 주지 않은 `headers` 에 대한 경고를 없앴다.
+- `S2Util.fetch` 새 옵션 `ignoreStatus`: 응답의 `status` 가 업무 데이터일 때(`{ status: 'ACTIVE' }`) 실패로 처리하지 않게 한다. 기본 동작은 그대로다. `ignoreStatus` 는 예약된 이름이 되어 데이터로 전송되지 않는다.
+- `S2Util.jsonToFormData`: `null`·`undefined` 를 글자로 보내지 않고 뺀다. `formDataToJson`: 같은 이름의 값 중 빈 첫 값이 사라지던 문제.
+- `S2Util.createNodeFragment`(`thead`·`tfoot`·`caption`·`col`), `options`(값 0), `comma`(소수부의 쉼표, `null`), `validate`(정규식 `mask` 오류, 비운 선택 입력칸의 `length`·`minlength`) 오류 수정.
+- `S2Date.diff(…, 'year', true)`: 한 달 미만을 버리던 문제.
 
 ### 제거
 

@@ -665,21 +665,26 @@ class S2Day {
       case 'year':
       case 'years': {
         if (tzMode === 'local') {
-          let monthDiff = (this.year() - other.year()) * 12 + (this.month() - other.month());
-          const thatDate = other.add(monthDiff, 'month');
+          const whole = (this.year() - other.year()) * 12 + (this.month() - other.month());
+          let monthDiff = whole;
+          const thatDate = other.add(whole, 'month');
           if (diffMs > 0) {
             if (this.isBefore(thatDate)) monthDiff -= 1;
           } else if (diffMs < 0) {
             if (this.isAfter(thatDate)) monthDiff += 1;
+          }
+          if (float) {
+            monthDiff = fractionalMonths(whole, (months) => other.add(months, 'month').toDate().getTime());
           }
           result = monthDiff / 12;
         } else {
           const off = fixedOffset ?? 0;
           const a = getYearMonthByOffset(thisMs, off);
           const b = getYearMonthByOffset(otherMs, off);
-          let monthDiff = (a.y - b.y) * 12 + (a.m - b.m);
+          const whole = (a.y - b.y) * 12 + (a.m - b.m);
+          let monthDiff = whole;
 
-          // monthDiff 만큼의 months를 오버플로우 규칙으로 더한 앵커 계산
+          // other(+off)를 기준으로 months를 더한다 (월말은 clampDay 로 보정)
           const bShift = new Date(otherMs + off * 60000);
           const y0 = bShift.getUTCFullYear();
           const m0 = bShift.getUTCMonth();
@@ -688,13 +693,17 @@ class S2Day {
           const mm0 = bShift.getUTCMinutes();
           const ss0 = bShift.getUTCSeconds();
           const ms0 = bShift.getUTCMilliseconds();
-          const d1 = clampDay(y0, m0 + monthDiff, d0);
-          const anchorMs = buildMsFromYMDHMSOffset(y0, m0 + monthDiff, d1, hh0, mm0, ss0, ms0, off);
+          const anchorAt = (months) =>
+            buildMsFromYMDHMSOffset(y0, m0 + months, clampDay(y0, m0 + months, d0), hh0, mm0, ss0, ms0, off);
+          const anchorMs = anchorAt(whole);
 
           if (diffMs > 0) {
             if (thisMs < anchorMs) monthDiff -= 1;
           } else if (diffMs < 0) {
             if (thisMs > anchorMs) monthDiff += 1;
+          }
+          if (float) {
+            monthDiff = fractionalMonths(whole, anchorAt);
           }
 
           result = monthDiff / 12;

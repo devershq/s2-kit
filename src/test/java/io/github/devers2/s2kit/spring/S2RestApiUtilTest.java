@@ -32,6 +32,7 @@ class S2RestApiUtilTest {
     private final AtomicReference<String> authorization = new AtomicReference<>();
     private final AtomicReference<String> body = new AtomicReference<>();
     private final AtomicReference<String> query = new AtomicReference<>();
+    private final AtomicReference<String> uri = new AtomicReference<>();
 
     @BeforeEach
     void start() throws IOException {
@@ -40,6 +41,7 @@ class S2RestApiUtilTest {
             contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             query.set(exchange.getRequestURI().getRawQuery());
+            uri.set(exchange.getRequestURI().toString());
             body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             // A JSON string containing an escaped quote | 이스케이프된 따옴표가 든 JSON 문자열
             var response = "{\"msg\":\"say \\u0022hi\\u0022\"}".getBytes(StandardCharsets.UTF_8);
@@ -90,5 +92,20 @@ class S2RestApiUtilTest {
         headers.setBearerAuth("token");
         S2RestApiUtil.callApi(url(), HttpMethod.GET, null, headers);
         assertEquals("Bearer token", authorization.get());
+    }
+
+    /** An address already encoded is sent as it is, a raw one is encoded | 이미 인코딩된 주소는 그대로, 아닌 주소는 인코딩해서 보낸다 */
+    @Test
+    void theAddressIsEncodedOnlyOnce() {
+        for (var method : new HttpMethod[] { HttpMethod.GET, HttpMethod.POST }) {
+            S2RestApiUtil.callApi(url() + "/a%20b?q=%ED%95%9C&r=1%2B1", method);
+            assertEquals("/api/a%20b?q=%ED%95%9C&r=1%2B1", uri.get());
+            S2RestApiUtil.callApi(url() + "/한 글?q=100%&j={a}[0]|b", method);
+            assertEquals("/api/%ED%95%9C%20%EA%B8%80?q=100%25&j=%7Ba%7D%5B0%5D%7Cb", uri.get());
+        }
+        S2RestApiUtil.callApi(url() + "?a=1#top", HttpMethod.GET, Map.entry("b[]", "{x}"));
+        assertEquals("/api?a=1&b%5B%5D=%7Bx%7D", uri.get());
+        S2RestApiUtil.callApi(url() + "?", HttpMethod.GET, Map.entry("b", 1));
+        assertEquals("/api?b=1", uri.get());
     }
 }

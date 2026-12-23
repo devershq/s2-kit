@@ -76,6 +76,9 @@ test('case conversion, comma and byte formatting', () => {
   assert.equal(S2Util.toSnakeCase('userNameID'), 'user_name_id');
   assert.equal(S2Util.toKebabCase('User Name'), 'user-name');
   assert.equal(S2Util.comma(1234567), '1,234,567');
+  assert.equal(S2Util.comma(-1234.5678), '-1,234.5678', 'only the integer part');
+  assert.equal(S2Util.comma('0.12345'), '0.12345');
+  assert.equal(S2Util.comma(null), '');
   assert.equal(S2Util.formatBytes(1536).formattedValue + S2Util.formatBytes(1536).unit, '1.5KB');
   assert.equal(S2Util.formatBytes(0).unit, 'B');
 });
@@ -83,4 +86,69 @@ test('case conversion, comma and byte formatting', () => {
 test('the 401 redirect and the byte charset can be configured', () => {
   assert.equal(S2Util.loginUrl, '/login');
   assert.equal(S2Util.byteCharset, 'EUC-KR');
+});
+
+test('jsonToQueryString keeps a path that contains an equals sign', () => {
+  assert.equal(S2Util.jsonToQueryString({ page: 2 }, '/list;jsessionid=1'), '/list;jsessionid=1?page=2');
+  assert.equal(S2Util.jsonToQueryString({ page: 2 }, '/tag/a=b/list#top'), '/tag/a=b/list?page=2#top');
+  assert.equal(S2Util.jsonToQueryString({ page: 2 }, 'a=/x/y'), 'a=%2Fx%2Fy&page=2');
+});
+
+test('formDataToJson keeps empty and repeated values', () => {
+  const form = new FormData();
+  for (const [key, value] of [['a', ''], ['a', 'b'], ['a', ''], ['one', ''], ['constructor', 'x']]) form.append(key, value);
+  const json = S2Util.formDataToJson(form);
+  assert.deepEqual(json.a, ['', 'b', '']);
+  assert.equal(json.one, '');
+  assert.equal(json.constructor, 'x');
+});
+
+test('jsonToFormData leaves out null and undefined, like jsonToQueryString', () => {
+  const entries = [...S2Util.jsonToFormData({ a: null, b: undefined, c: 0, d: false, e: '', f: [1, null, 2] })];
+  assert.deepEqual(entries, [['c', '0'], ['d', 'false'], ['e', ''], ['f', '1'], ['f', '2']]);
+});
+
+/** 보낸 요청을 기억하고 정한 JSON 을 돌려주는 fetch 흉내 */
+async function send(url, param, response = {}) {
+  const original = globalThis.fetch;
+  const warn = console.warn;
+  const sent = { warnings: 0 };
+  console.warn = () => { sent.warnings++; };
+  globalThis.fetch = (address, option) => {
+    Object.assign(sent, { url: address, option });
+    return Promise.resolve(new Response(JSON.stringify(response)));
+  };
+  try {
+    sent.result = await S2Util.fetch(url, param);
+  } finally {
+    globalThis.fetch = original;
+    console.warn = warn;
+  }
+  return sent;
+}
+
+test('fetch sends a query string body as a form, or as JSON when asked', async () => {
+  const quiet = 'hideLoading=true&disableDefaultErrorHandler=true';
+  const form = await send('/x', `method=POST&${quiet}&a=1&b=%ED%95%9C&b=2`);
+  const request = new Request('http://h/x', { method: 'POST', body: form.option.body });
+  assert.match(request.headers.get('content-type'), /^application\/x-www-form-urlencoded/);
+  assert.equal(await request.text(), 'a=1&b=%ED%95%9C&b=2');
+  assert.equal(form.warnings, 0, 'no warning about settings that were not given');
+
+  const json = await send('/x', `method=POST&dataType=JSON&${quiet}&a=1&b=2&b=3`);
+  assert.deepEqual(JSON.parse(json.option.body), { a: '1', b: ['2', '3'] });
+});
+
+test('fetch puts query string parameters before the hash', async () => {
+  const quiet = 'hideLoading=true&disableDefaultErrorHandler=true';
+  assert.equal((await send('/x#top', `${quiet}&a=1`)).url, '/x?a=1#top');
+  assert.equal((await send('/x?b=2#top', `?${quiet}&a=1`)).url, '/x?b=2&a=1#top');
+});
+
+test('fetch reads a status field as the result unless ignoreStatus is given', async () => {
+  const quiet = { hideLoading: true, disableDefaultErrorHandler: true };
+  await assert.rejects(send('/x', quiet, { status: 'ACTIVE' }), /오류/);
+  const sent = await send('/x', { ...quiet, ignoreStatus: true, a: 1 }, { status: 'ACTIVE' });
+  assert.deepEqual(sent.result, { status: 'ACTIVE' });
+  assert.equal(sent.url, '/x?a=1', 'the option itself is not sent');
 });

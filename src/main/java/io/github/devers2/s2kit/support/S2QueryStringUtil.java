@@ -87,7 +87,7 @@ public class S2QueryStringUtil {
             if (queryIndex > -1) {
                 url = sanitized.substring(0, queryIndex);
                 existingQuery = sanitized.substring(queryIndex + 1);
-            } else if (sanitized.contains("=") || sanitized.contains("&")) {
+            } else if (isQueryOnly(sanitized)) {
                 existingQuery = sanitized;
             } else {
                 url = sanitized;
@@ -117,6 +117,24 @@ public class S2QueryStringUtil {
         }
 
         return url + (url.isBlank() || query.length() == 0 ? "" : "?") + query + fragment;
+    }
+
+    /** '?' 가 없는 문자열이 쿼리인지 ("a=1&b=2"). 첫 '='·'&' 앞에 '/' 나 ';' 가 있으면 경로다 ("/tag/a=b", "/list;jsessionid=1"). */
+    private static boolean isQueryOnly(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            switch (value.charAt(i)) {
+            case '/', ';' -> {
+                return false;
+            }
+            case '=', '&' -> {
+                return true;
+            }
+            default -> {
+                // 이름 글자: 계속 본다
+            }
+            }
+        }
+        return false;
     }
 
     /**

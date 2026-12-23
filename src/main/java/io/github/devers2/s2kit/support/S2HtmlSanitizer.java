@@ -18,6 +18,7 @@ package io.github.devers2.s2kit.support;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -58,6 +59,8 @@ public final class S2HtmlSanitizer {
 
     /** 링크에 붙이는 rel — 검색 순위 넘기지 않음·새 창 보안·사용자 글 표시 */
     public static final String LINK_REL = "nofollow noopener ugc";
+
+    private static final Pattern DOT_ESCAPE = Pattern.compile("%2e", Pattern.CASE_INSENSITIVE);
 
     private final Safelist safelist;
     private final List<String> imageSrcPrefixes;
@@ -111,12 +114,30 @@ public final class S2HtmlSanitizer {
         Document clean = new Cleaner(safelist).clean(dirty);
         for (Element img : clean.select("img")) {
             String src = img.attr("src").strip();
-            if (imageSrcPrefixes.stream().noneMatch(src::startsWith) || src.startsWith("//")) {
+            if (imageSrcPrefixes.stream().noneMatch(src::startsWith) || leavesPrefix(src)) {
                 img.remove();
             }
         }
         clean.outputSettings().prettyPrint(false);
         return clean.body().html();
+    }
+
+    /**
+     * 접두어는 맞지만 브라우저가 다른 곳으로 읽는 주소인지: 다른 사이트({@code //}), 역슬래시({@code /} 로 읽힘), 제어 문자(탭·줄바꿈은 지워짐),
+     * 경로의 {@code ..}·{@code .}({@code %2e} 포함).
+     */
+    private static boolean leavesPrefix(String src) {
+        if (src.startsWith("//") || src.indexOf('\\') >= 0 || src.chars().anyMatch(Character::isISOControl)) {
+            return true;
+        }
+        var path = src.split("[?#]", 2)[0];
+        for (var segment : path.split("/")) {
+            var plain = DOT_ESCAPE.matcher(segment).replaceAll(".");
+            if (plain.equals("..") || plain.equals(".")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -158,11 +158,8 @@ public final class S2Canvas {
             return this;
         }
         try {
-            BufferedImage src = ImageIO.read(new ByteArrayInputStream(imageBytes));
-            if (src == null || (long) src.getWidth() * src.getHeight() > S2ImageUtil.MAX_PIXELS) {
-                return this;
-            }
-            return drawCover(src, x, y, width, height);
+            // 풀기 전에 선언된 크기부터 본다: 작은 파일이 거대한 크기로 메모리를 쓰지 못하게 (못 읽거나 너무 크면 IOException)
+            return drawCover(S2ImageUtil.readImage(new ByteArrayInputStream(imageBytes)), x, y, width, height);
         } catch (IOException e) {
             return this;
         }

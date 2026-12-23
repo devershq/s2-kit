@@ -91,18 +91,19 @@ public class S2ImageUtil {
         var resultPath = targetPath(sourceFile, newFilePath, newFileName);
         try {
             var image = resize(readImage(sourceFile), maxWidth, maxHeight, isFixedRate);
-            var encoded = encode(image, sourceExtension);
-
-            var resultExtension = sourceExtension;
-            if (newFileExtension != null && !newFileExtension.isBlank()) {
-                resultExtension = newFileExtension.toLowerCase(Locale.ROOT);
-            } else if (maxSize != null && maxSize < encoded.length && maxSizeOverExtension != null
+            // 형식을 지정했으면 원본 형식으로는 저장해 보지 않는다 (ImageIO 가 쓰지 못하는 형식도 바꿀 수 있게)
+            var hasNewExtension = newFileExtension != null && !newFileExtension.isBlank();
+            var resultExtension = hasNewExtension ? newFileExtension.toLowerCase(Locale.ROOT) : sourceExtension;
+            var encoded = encode(image, resultExtension);
+            if (!hasNewExtension && maxSize != null && maxSize < encoded.length && maxSizeOverExtension != null
                     && !maxSizeOverExtension.isBlank()) {
                 resultExtension = maxSizeOverExtension.toLowerCase(Locale.ROOT);
+                if (!resultExtension.equals(sourceExtension)) {
+                    encoded = encode(image, resultExtension);
+                }
             }
             if (!resultExtension.equals(sourceExtension)) {
                 resultPath = withExtension(resultPath, resultExtension);
-                encoded = encode(image, resultExtension);
             }
 
             createParent(resultPath);
@@ -577,7 +578,7 @@ public class S2ImageUtil {
     }
 
     /** Reads the declared size first and refuses huge images before decoding | 선언된 크기를 먼저 읽어 거대한 이미지는 디코딩 전에 거부 */
-    private static BufferedImage readImage(InputStream in) throws IOException {
+    static BufferedImage readImage(InputStream in) throws IOException {
         try (var imageInput = ImageIO.createImageInputStream(in)) {
             var readers = imageInput == null ? null : ImageIO.getImageReaders(imageInput);
             if (readers == null || !readers.hasNext()) {
@@ -767,7 +768,7 @@ public class S2ImageUtil {
     private static byte[] encode(BufferedImage image, String format) throws IOException {
         var target = image;
         if (!format.equals("png") && !format.equals("gif") && (image.getColorModel().hasAlpha()
-                || image.getType() == BufferedImage.TYPE_CUSTOM)) {
+                || image.getType() == BufferedImage.TYPE_CUSTOM || image.getType() == BufferedImage.TYPE_USHORT_GRAY)) {
             target = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
             var graphics = target.createGraphics();
             try {
@@ -777,7 +778,7 @@ public class S2ImageUtil {
             }
         }
         var out = new ByteArrayOutputStream();
-        if (format.equals("jpg") || format.equals("jpeg")) {
+        if (format.equals("jpg") || format.equals("jpeg") || format.equals("jfif")) {
             // An explicit quality: ImageIO's default (0.75) visibly blurs photos | 품질 지정: ImageIO 기본값(0.75)은 사진이 눈에 띄게 뭉개짐
             var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
             try (var output = ImageIO.createImageOutputStream(out)) {

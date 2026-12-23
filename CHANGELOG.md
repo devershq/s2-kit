@@ -98,6 +98,20 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 - `S2UploadQueue`: an `Error` during the transfer (such as a missing optional library) left the future unfinished and its place in the queue taken.
 - `S2ServletUtil.getClientIp(request, trustedProxies)`: with several `X-Forwarded-For` lines only the first was read, so a client could fake its IP address.
 - `S2Date.diff(…, 'month', true)`: the fractional month was off by up to a month and could have the wrong sign (Jan 15 → Feb 10 gave -0.18, now 0.84).
+- `S2FileUtil.streamToFile`: a failure while saving also deleted the existing file it was overwriting — the content is now written first and then swapped in. Temporary files of `streamToTempFile` stay readable by the owner only.
+- `S2FileUtil.unzipFiles`/`detectExtension`: ZIP files with CP949 entry names (Korean names made on Windows) could not be read.
+- `S2FileUtil.joinPaths`: a single argument got its query twice, and `file:/home/x` lost its first folder. `resolveRemoteWithin`: a base above the root now gives `S2RuntimeException` instead of `NullPointerException`.
+- `S2RestApiUtil.callApi`: an already encoded URL (`%20` ...) was encoded again, and braces in the URL were read as template variables and failed.
+- `S2QueryStringUtil.queryStringFromEntries`/`S2Util.jsonToQueryString`: a path containing `=` (`/list;jsessionid=1`, `/tag/a=b`) was read as a query.
+- `S2ImageUtil.convertImage`: the source format was written first even when a target was given, so `.jfif` could not be converted; 16-bit gray images could not be saved as JPEG.
+- `S2PdfUtil.pdfToImage`: very large pages ran out of memory — the resolution is lowered to stay within 100 million pixels (WARN log).
+- `S2Canvas.drawCover`: the size is checked before decoding (a small file could use hundreds of MB).
+- `S2HtmlSanitizer`: removes image addresses that start with an allowed prefix but resolve elsewhere (`/files/../`, `/\evil.com`, addresses with tabs or line breaks).
+- `S2Util.fetch`: POST/PUT/PATCH parameters given as a query string are sent as a form (as JSON when `dataType` is `JSON`) instead of `text/plain`; parameters go before the hash of the URL; no more warning about `headers` that were not given.
+- `S2Util.fetch` new option `ignoreStatus`: does not treat a response as failed when its `status` is business data (`{ status: 'ACTIVE' }`). The default is unchanged. `ignoreStatus` is now a reserved name and is not sent as data.
+- `S2Util.jsonToFormData`: leaves out `null`/`undefined` instead of sending them as text. `formDataToJson`: an empty first value of a repeated name was lost.
+- `S2Util.createNodeFragment` (`thead`, `tfoot`, `caption`, `col`), `options` (value 0), `comma` (commas in decimals, `null`), `validate` (error with a regular expression `mask`; `length`/`minlength` on an empty optional field) fixed.
+- `S2Date.diff(…, 'year', true)`: dropped the part below a month.
 
 ### Removed
 

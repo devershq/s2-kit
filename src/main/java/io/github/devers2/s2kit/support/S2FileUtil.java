@@ -55,6 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -112,8 +113,9 @@ public class S2FileUtil {
             paths[i] = (paths[i] == null) ? "" : S2StringUtil.replaceChars(paths[i], "/", '\\');
         }
 
-        var firstPath = paths[0];
+        // 인자가 하나면 첫 경로가 곧 마지막 경로이므로, 쿼리를 잘라 낸 뒤에 읽는다
         var query = extractQueryAndFragment(paths[paths.length - 1], paths);
+        var firstPath = paths[0];
 
         // 스키마 및 authority 파싱
         String[] schemes = { "http://", "https://", "ftp://", "sftp://", "file://" };
@@ -144,7 +146,8 @@ public class S2FileUtil {
         }
 
         var authority = "";
-        if (!scheme.isBlank()) {
+        // file: 은 서버 이름을 쓰지 않으므로 전부 경로로 본다 (file:/home/x 의 home 이 서버 이름으로 빠지지 않게)
+        if (!scheme.isBlank() && !isFileProtocol) {
             var authorityEnd = pathPart.indexOf('/');
             if (authorityEnd >= 0) {
                 authority = S2StringUtil.replaceAll(pathPart.substring(0, authorityEnd), "[/]+", "");
@@ -832,8 +835,33 @@ public class S2FileUtil {
             }
             throw new S2RuntimeException("Cannot create a temporary file (" + e + ")", e);
         }
-        closeableToFile(sourceStream, tempFile, shouldCloseStream); // Deletes the file itself on failure | 실패하면 파일을 지움
-        return tempFile;
+        // 만든 파일에 바로 쓴다: 새 파일로 바꾸면 본인만 읽는 권한(0600)이 풀린다
+        try {
+            writeTo(sourceStream, tempFile);
+            return tempFile;
+        } catch (IOException e) {
+            deleteQuietly(tempFile);
+            throw new S2RuntimeException("Cannot save the file: " + tempFile + " (" + e + ")", e);
+        } finally {
+            if (shouldCloseStream) {
+                S2StreamUtil.closeStream(sourceStream);
+            }
+        }
+    }
+
+    /** 스트림(InputStream 또는 Reader)을 끝까지 파일에 쓴다. */
+    private static void writeTo(Closeable sourceStream, Path file) throws IOException {
+        if (sourceStream instanceof InputStream inputStream) {
+            try (var output = Files.newOutputStream(file)) {
+                inputStream.transferTo(output);
+            }
+        } else if (sourceStream instanceof Reader reader) {
+            try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                reader.transferTo(writer);
+            }
+        } else {
+            throw new IllegalArgumentException("Only InputStream or Reader is supported: " + sourceStream.getClass());
+        }
     }
 
     /**
@@ -842,7 +870,7 @@ public class S2FileUtil {
      * @param sourceStream   처리할 InputStream
      * @param targetFilePath 대상 파일 경로
      * @return 저장한 파일 경로
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static Path streamToFile(InputStream sourceStream, String targetFilePath) {
         return streamToFile(sourceStream, targetFilePath, false);
@@ -854,7 +882,7 @@ public class S2FileUtil {
      * @param sourceReader   처리할 Reader
      * @param targetFilePath 대상 파일 경로
      * @return 저장한 파일 경로
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static Path streamToFile(Reader sourceReader, String targetFilePath) {
         return streamToFile(sourceReader, targetFilePath, false);
@@ -867,7 +895,7 @@ public class S2FileUtil {
      * @param targetFilePath    대상 파일 경로
      * @param shouldCloseStream sourceStream 을 닫을지 여부
      * @return 저장한 파일 경로
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static Path streamToFile(InputStream sourceStream, String targetFilePath, boolean shouldCloseStream) {
         if (targetFilePath == null || targetFilePath.isBlank()) {
@@ -886,7 +914,7 @@ public class S2FileUtil {
      * @param shouldCloseStream sourceStream 을 닫을지 여부
      *
      * @return 저장한 파일 경로
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static Path streamToFile(Reader sourceReader, String targetFilePath, boolean shouldCloseStream) {
         if (targetFilePath == null || targetFilePath.isBlank()) {
@@ -903,7 +931,7 @@ public class S2FileUtil {
      * @param sourceStream 처리할 InputStream
      * @param targetFile   대상 파일
      * @return 생성된 파일의 크기(바이트 단위)
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static long streamToFile(InputStream sourceStream, Path targetFile) {
         return streamToFile(sourceStream, targetFile, false);
@@ -915,7 +943,7 @@ public class S2FileUtil {
      * @param sourceReader 처리할 Reader
      * @param targetFile   대상 파일
      * @return 생성된 파일의 크기(바이트 단위)
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static long streamToFile(Reader sourceReader, Path targetFile) {
         return streamToFile(sourceReader, targetFile, false);
@@ -928,7 +956,7 @@ public class S2FileUtil {
      * @param targetFile        대상 파일
      * @param shouldCloseStream sourceStream 을 닫을지 여부
      * @return 생성된 파일의 크기(바이트 단위)
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static long streamToFile(InputStream sourceStream, Path targetFile, boolean shouldCloseStream) {
         return closeableToFile(sourceStream, targetFile, shouldCloseStream);
@@ -941,7 +969,7 @@ public class S2FileUtil {
      * @param targetFile        대상 파일
      * @param shouldCloseStream sourceStream 을 닫을지 여부
      * @return 생성된 파일의 크기(바이트 단위)
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     public static long streamToFile(Reader sourceReader, Path targetFile, boolean shouldCloseStream) {
         return closeableToFile(sourceReader, targetFile, shouldCloseStream);
@@ -954,35 +982,27 @@ public class S2FileUtil {
      * @param targetFile        대상 파일
      * @param shouldCloseStream sourceStream 을 닫을지 여부
      * @return 생성된 파일의 크기(바이트 단위)
-     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 파일은 삭제)
+     * @throws S2RuntimeException 저장 실패 시 (원인 포함, 쓰다 만 내용은 지우고 기존 파일은 그대로 둠)
      */
     private static long closeableToFile(Closeable sourceStream, Path targetFile, boolean shouldCloseStream) {
         Objects.requireNonNull(sourceStream, "sourceStream");
         Objects.requireNonNull(targetFile, "targetFile");
+        // 옆의 숨김 임시 파일에 다 쓴 뒤 바꾼다: 중간에 실패해도 기존 파일이 남는다 (createTempFile 은 권한이 0600 이라 쓰지 않음)
+        var partFile = targetFile.resolveSibling("." + UUID.randomUUID() + ".s2part");
         try {
             var parent = targetFile.toAbsolutePath().getParent();
             if (parent != null) {
                 makeDirectory(parent);
             }
-            if (sourceStream instanceof InputStream inputStream) {
-                return Files.copy(inputStream, targetFile, StandardCopyOption.REPLACE_EXISTING);
-            }
-            if (sourceStream instanceof Reader reader) {
-                try (var writer = Files.newBufferedWriter(targetFile, StandardCharsets.UTF_8)) {
-                    reader.transferTo(writer);
-                }
-                return Files.size(targetFile);
-            }
-            throw new IllegalArgumentException("Only InputStream or Reader is supported: " + sourceStream.getClass());
+            writeTo(sourceStream, partFile);
+            var size = Files.size(partFile);
+            move(partFile, targetFile, true);
+            return size;
         } catch (IOException e) {
-            // Do not leave a truncated file behind | 쓰다 만 파일을 남기지 않음
-            try {
-                Files.deleteIfExists(targetFile);
-            } catch (IOException suppressed) {
-                e.addSuppressed(suppressed);
-            }
             throw new S2RuntimeException("Cannot save the file: " + targetFile + " (" + e + ")", e);
         } finally {
+            // Do not leave a truncated file behind | 쓰다 만 파일을 남기지 않음 (다 쓰고 옮긴 뒤에는 이미 없음)
+            deleteQuietly(partFile);
             if (shouldCloseStream) {
                 S2StreamUtil.closeStream(sourceStream);
             }
@@ -1412,7 +1432,7 @@ public class S2FileUtil {
                 return simple;
             }
             if (FileSignature.isZip(head)) {
-                try (var zip = new java.util.zip.ZipFile(sourceFile.toFile())) {
+                try (var zip = new java.util.zip.ZipFile(sourceFile.toFile(), S2ZipNameCharset.INSTANCE)) {
                     var names = new StringBuilder();
                     String mimetype = null;
                     for (var entries = zip.entries(); entries.hasMoreElements();) {
@@ -1455,7 +1475,7 @@ public class S2FileUtil {
         }
         try {
             if (FileSignature.isZip(head)) {
-                try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(content))) {
+                try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(content), S2ZipNameCharset.INSTANCE)) {
                     var names = new StringBuilder();
                     String mimetype = null;
                     for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
@@ -1816,6 +1836,7 @@ public class S2FileUtil {
      * <li>항목 경로가 {@code destDir} 밖을 가리키면(예: {@code ../evil.sh}, 절대 경로) 아무것도 쓰지 않고 예외를 던진다. (Zip Slip 방지)</li>
      * <li>항목 수나 해제된 전체 크기가 제한을 넘으면 예외를 던진다. (압축 폭탄 방지) 이미 풀린 파일은 남는다.</li>
      * <li>상위 디렉토리가 없으면 만든다.</li>
+     * <li>항목 이름은 UTF-8 로 읽고, UTF-8 이 아니면 CP949(윈도우에서 만든 한글 ZIP)로 읽는다.</li>
      * </ul>
      *
      * @param zipData    압축 파일 데이터
@@ -1830,7 +1851,7 @@ public class S2FileUtil {
         long totalBytes = 0;
         int entries = 0;
         try (var in = S2StreamUtil.getBufferedInputStream(zipData);
-                var zis = new ZipInputStream(in)) {
+                var zis = new ZipInputStream(in, S2ZipNameCharset.INSTANCE)) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
                 if (++entries > maxEntries) {
@@ -1897,6 +1918,9 @@ public class S2FileUtil {
             throw new S2RuntimeException("Invalid file path: " + name);
         }
         var base = normalizeRemotePath(baseDir);
+        if (base == null) {
+            throw new S2RuntimeException("Invalid base directory: " + baseDir);
+        }
         var target = normalizeRemotePath(base.isEmpty() ? nameSlashed : base + "/" + nameSlashed);
         var prefix = base.isEmpty() || base.endsWith("/") ? base : base + "/";
         if (target == null || target.isEmpty() || target.equals("..") || target.startsWith("../")

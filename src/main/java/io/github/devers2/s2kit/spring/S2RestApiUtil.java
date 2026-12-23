@@ -21,10 +21,10 @@
 package io.github.devers2.s2kit.spring;
 
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 
 import org.springframework.core.io.InputStreamResource;
@@ -39,7 +39,7 @@ import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
-import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
@@ -126,6 +126,7 @@ public class S2RestApiUtil {
      * <li>POST: 파라미터에 파일({@link Resource}, {@code byte[]})이 있으면 {@code multipart/form-data}, 없으면
      * {@code application/x-www-form-urlencoded}로 보낸다.</li>
      * <li>GET: 파라미터를 쿼리 문자열로 붙인다.</li>
+     * <li>URL 은 인코딩이 필요한 글자만 인코딩한다. 이미 인코딩된 {@code %20} 등은 그대로 둔다.</li>
      * <li>응답 본문은 가공하지 않는다(JSON 의 유니코드 이스케이프도 풀지 않으므로 JSON 이 깨지지 않음).</li>
      * </ul>
      *
@@ -189,23 +190,23 @@ public class S2RestApiUtil {
                 requestHeaders.setContentType(multipart ? MediaType.MULTIPART_FORM_DATA : MediaType.APPLICATION_FORM_URLENCODED);
             }
             HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, requestHeaders);
-            responseEntity = restTemplate.postForEntity(url, requestEntity, String.class);
+            responseEntity = restTemplate.postForEntity(URI.create(encodeUrl(url)), requestEntity, String.class);
         } else if (method == HttpMethod.GET) {
-            UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(url);
-            // 값은 URI 변수로 넘겨 엄격하게 인코딩한다. build().encode() 는 쿼리에 쓸 수 있는 '+' 를 그대로 두어
-            // 서버가 공백으로 읽는다 (예: "a+b" → "a b").
-            List<Object> values = new ArrayList<>();
+            var address = new StringBuilder(encodeUrl(url));
             if (params != null) {
                 for (Map.Entry<String, Object> param : params) {
                     if (param != null && param.getKey() != null && param.getValue() != null) {
-                        builder.queryParam(param.getKey(), "{p" + values.size() + "}");
-                        values.add(param.getValue());
+                        var last = address.charAt(address.length() - 1);
+                        address.append(address.indexOf("?") < 0 ? "?" : last == '?' || last == '&' ? "" : "&");
+                        // 값은 엄격하게 인코딩한다. 쿼리에 쓸 수 있는 '+' 를 그대로 두면 서버가 공백으로 읽는다 (예: "a+b" → "a b").
+                        address.append(UriUtils.encode(param.getKey(), StandardCharsets.UTF_8)).append('=')
+                                .append(UriUtils.encode(String.valueOf(param.getValue()), StandardCharsets.UTF_8));
                     }
                 }
             }
 
             // URI 객체를 직접 사용하여 이중 인코딩 방지
-            java.net.URI uri = builder.encode().buildAndExpand(values.toArray()).toUri();
+            URI uri = URI.create(address.toString());
             HttpEntity<Void> requestEntity = new HttpEntity<>(requestHeaders);
             responseEntity = restTemplate.exchange(uri, HttpMethod.GET, requestEntity, String.class);
         } else {
@@ -222,6 +223,40 @@ public class S2RestApiUtil {
         }
 
         return result;
+    }
+
+    /** URL 에 그대로 쓸 수 있는 글자 (영문·숫자 밖). '[' ']' 는 서버 주소(IPv6)에서만 그대로 둔다. */
+    private static final String URL_CHARS = "-._~:/?@!$&'()*+,;=";
+
+    /**
+     * URL 에 쓸 수 없는 글자(한글, 공백, 중괄호, 뒤에 16진수 두 자리가 없는 '%' 등)만 인코딩한다. 이미 인코딩된 부분은 그대로 둔다.
+     * '#' 뒤는 서버로 보내지 않는 부분이라 뺀다.
+     */
+    private static String encodeUrl(String url) {
+        var hash = url.indexOf('#');
+        if (hash >= 0) {
+            url = url.substring(0, hash);
+        }
+        var schemeEnd = url.indexOf("://");
+        var hostEnd = 0;
+        if (schemeEnd >= 0) {
+            hostEnd = schemeEnd + 3;
+            while (hostEnd < url.length() && "/?".indexOf(url.charAt(hostEnd)) < 0) {
+                hostEnd++;
+            }
+        }
+        var encoded = new StringBuilder(url.length() + 16);
+        for (int i = 0; i < url.length();) {
+            var codePoint = url.codePointAt(i);
+            var next = i + Character.charCount(codePoint);
+            var keep = codePoint < 128 && (Character.isLetterOrDigit(codePoint) || URL_CHARS.indexOf(codePoint) >= 0)
+                    || codePoint == '%' && i + 2 < url.length() && Character.digit(url.charAt(i + 1), 16) >= 0
+                            && Character.digit(url.charAt(i + 2), 16) >= 0
+                    || i < hostEnd && (codePoint == '[' || codePoint == ']');
+            encoded.append(keep ? url.substring(i, next) : UriUtils.encode(url.substring(i, next), StandardCharsets.UTF_8));
+            i = next;
+        }
+        return encoded.toString();
     }
 
     /**
