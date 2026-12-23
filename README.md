@@ -456,6 +456,8 @@ S2RestApiUtil.delete("https://api.example.com/users/" + S2RestApiUtil.encode(ema
 
 - `send()` throws `IOException` only when no complete answer arrived (connection failure, timeout, body over `maxResponseBytes`, default 10 MB).
 - Redirects are not followed: a 3xx is returned as it is. Logs contain the host only, never the path, query or header values.
+- When a web application is redeployed without restarting the JVM (a WAR on Tomcat), call `S2RestApiUtil.shutdown()` as it stops (`@PreDestroy`, `contextDestroyed`)
+  so the client thread ends right away and does not keep the old application in memory.
 
 #### JSON Helpers (`S2JsonUtil`, s2-core)
 

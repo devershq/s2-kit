@@ -452,6 +452,8 @@ S2RestApiUtil.delete("https://api.example.com/users/" + S2RestApiUtil.encode(ema
 
 - `send()` 는 응답을 끝까지 받지 못했을 때만 `IOException` 을 던집니다(연결 실패, 시간 초과, 본문이 `maxResponseBytes`(기본 10MB)를 넘음).
 - 리다이렉트는 따라가지 않고 3xx 를 그대로 돌려줍니다. 로그에는 호스트만 남기고 경로·쿼리·헤더 값은 남기지 않습니다.
+- JVM 을 끄지 않고 웹 앱만 재배포하면(톰캣의 WAR), 앱이 멈출 때(`@PreDestroy`·`contextDestroyed`) `S2RestApiUtil.shutdown()` 을 부르십시오.
+  클라이언트 스레드가 바로 끝나 옛 앱이 메모리에 남지 않습니다.
 
 #### JSON 헬퍼 (`S2JsonUtil`, s2-core)
 

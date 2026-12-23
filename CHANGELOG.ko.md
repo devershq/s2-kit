@@ -63,7 +63,7 @@
   지웠습니다 — Spring 타입을 받아서, Spring 7 에서 헤더를 넘긴 호출이 `IncompatibleClassChangeError` 로 실패했습니다. 이제
   `S2RestApiUtil.get(url)`·`post`·`put`·`patch`·`delete`·`request(메서드, url)` 에 `query`·`form`·`file`·`json`·`body`·`header`·`bearer` 를 붙이고 `send()` 로 보냅니다.
   달라진 점: 4xx·5xx 를 예외 대신 응답으로 돌려주고, 리다이렉트를 따라가지 않으며, 시간 제한이 호출 전체에 걸리고, 응답 크기를 제한하고(기본 10MB), 로그에는 호스트만 남깁니다.
-  Java 21 이상에서는 가상 스레드(`S2ThreadUtil`)로 처리합니다.
+  Java 21 이상에서는 가상 스레드(`S2ThreadUtil`)로 처리합니다. WAR 를 재배포할 때는 `S2RestApiUtil.shutdown()` 으로 클라이언트를 놓습니다.
 - Spring 에 기대는 시험(정적 파일·애너테이션 찾기·Spring SFTP)을 Spring 6 으로 컴파일한 그대로 Spring 7 에서도 실행합니다(`spring7Test`, `check` 에 포함).
 - `s2.editor.js`: 사진 버튼으로 고른 파일 중 사진이 하나도 없으면 조용히 끝내지 않고 `onError` 로 알림(`labels.notImage`). 사진 판정은 `S2Image.isImage`(형식이 비면 확장자).
 - `S2Util.fetch` 는 오류 응답에 `message` 가 없으면 RFC 9457 문제 응답(Spring `ProblemDetail` 등)의 `detail` 을 오류 메시지로 쓴다(전에는 JSON 전체 문자열).

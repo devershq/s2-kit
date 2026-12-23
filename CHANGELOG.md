@@ -82,7 +82,7 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
   `IncompatibleClassChangeError`. Use `S2RestApiUtil.get(url)`/`post`/`put`/`patch`/`delete`/`request(method, url)` with `query`,
   `form`, `file`, `json`, `body`, `header`, `bearer`, then `send()`. Differences: 4xx and 5xx are returned instead of thrown,
   redirects are not followed, the timeout covers the whole call, the response size is limited (10 MB by default), and logs contain the host only.
-  On Java 21+ the client runs on virtual threads (`S2ThreadUtil`).
+  On Java 21+ the client runs on virtual threads (`S2ThreadUtil`). `S2RestApiUtil.shutdown()` releases the client when a WAR is redeployed.
 - The Spring-dependent tests (static resources, annotation resolver, Spring SFTP) also run on Spring 7, compiled against Spring 6 (`spring7Test`, part of `check`).
 - `S2SftpFileManagerImpl` (`JschSessionFactory`) authentication: with no private key path, or a key file that cannot be
   read as a key, it uses the password, and without one the keys in **ssh-agent** (`SSH_AUTH_SOCK`). The WARN about an

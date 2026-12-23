@@ -22,6 +22,7 @@ package io.github.devers2.s2kit.support;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.lang.ref.SoftReference;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLConnection;
@@ -113,9 +114,33 @@ public final class S2RestApiUtil {
 
     private S2RestApiUtil() {}
 
-    /** 처음 호출할 때 만든다 — {@link #encode} 만 쓰는 곳에서 HTTP 클라이언트 스레드를 띄우지 않게 */
+    /**
+     * 처음 호출할 때 만든다 — {@link #encode} 만 쓰는 곳에서 HTTP 클라이언트 스레드를 띄우지 않게.
+     * JDK 21 이하에서는 HttpClient 의 내부 스레드가 만든 쪽의 클래스 로더를 붙들고, 그 스레드는 HttpClient 를 아무도 참조하지 않아야 끝난다.
+     * 정적 필드로 직접 붙들면 WAR 를 재배포할 때마다 옛 앱이 메모리에 남으므로, 쓰지 않으면 풀리는 SoftReference 로 둔다.
+     */
     private static final class ClientHolder {
-        private static final HttpClient CLIENT = create();
+        private static volatile SoftReference<HttpClient> reference = new SoftReference<>(null);
+
+        private static HttpClient get() {
+            var client = reference.get();
+            if (client == null) {
+                synchronized (ClientHolder.class) {
+                    client = reference.get();
+                    if (client == null) {
+                        client = create();
+                        reference = new SoftReference<>(client);
+                    }
+                }
+            }
+            return client;
+        }
+
+        private static void release() {
+            synchronized (ClientHolder.class) {
+                reference = new SoftReference<>(null);
+            }
+        }
 
         private static HttpClient create() {
             var builder = HttpClient.newBuilder().connectTimeout(DEFAULT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
@@ -217,6 +242,21 @@ public final class S2RestApiUtil {
      */
     public static Request request(String method, String url) {
         return new Request(method, url);
+    }
+
+    /**
+     * Lets go of the shared HTTP client so its thread and connections end. Call it when a web application stops but the JVM
+     * keeps running (WAR redeployment): on JDK 21 and below the thread would otherwise keep the old application in memory
+     * until the garbage collector drops the idle client. Calls in progress finish, and a later call starts a new client.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 함께 쓰는 HTTP 클라이언트를 놓아 내부 스레드와 연결이 끝나게 합니다. JVM 은 두고 웹 앱만 멈출 때(WAR 재배포) 부릅니다
+     * (Spring 은 {@code @PreDestroy}, 서블릿은 {@code ServletContextListener.contextDestroyed}). 부르지 않으면 JDK 21 이하에서는
+     * 쓰지 않는 클라이언트를 가비지 컬렉터가 치울 때까지 옛 앱이 메모리에 남습니다. 진행 중인 호출은 끝까지 가고, 다시 호출하면 새로 만듭니다.
+     */
+    public static void shutdown() {
+        ClientHolder.release();
     }
 
     /**
@@ -515,7 +555,7 @@ public final class S2RestApiUtil {
             var limit = maxResponseBytes;
             var started = System.nanoTime();
             // HttpRequest.timeout 은 JDK 에 따라 응답 헤더까지만 재므로, 본문까지 걸리도록 직접 기다린다
-            var future = ClientHolder.CLIENT.sendAsync(request, info -> new LimitedBody(limit, info.headers().firstValueAsLong("Content-Length").orElse(0)));
+            var future = ClientHolder.get().sendAsync(request, info -> new LimitedBody(limit, info.headers().firstValueAsLong("Content-Length").orElse(0)));
             HttpResponse<LimitedBody> response;
             try {
                 response = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);

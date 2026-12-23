@@ -246,6 +246,26 @@ class S2RestApiUtilTest {
         });
     }
 
+    /** 놓은 뒤에도 진행 중인 호출은 끝까지 받고, 다시 부르면 새 클라이언트로 된다 */
+    @Test
+    void shutdownLetsRunningCallsFinishAndLaterCallsWork() {
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            var calls = new ArrayList<Future<byte[]>>();
+            for (int i = 0; i < 40; i++) {
+                calls.add(S2ThreadUtil.getCommonExecutor().submit(() -> S2RestApiUtil.get(url() + "/large").send().bytes()));
+                if (i % 10 == 0) {
+                    S2RestApiUtil.shutdown();
+                    System.gc();
+                }
+            }
+            for (var call : calls) {
+                assertArrayEquals(LARGE, call.get());
+            }
+            S2RestApiUtil.shutdown();
+            assertEquals(200, S2RestApiUtil.get(url()).send().status());
+        });
+    }
+
     /** 헤더를 받은 뒤 본문이 멈춰도 시간 제한이 걸린다 */
     @Test
     void theTimeoutCoversTheBody() {
