@@ -4,9 +4,9 @@
 
 All notable changes to `s2-kit` (formerly `s2-support`) are recorded here. The `s2-support` 1.x history continues in this file.
 
-## [2.2.1] - Unreleased (date set on the Maven Central release)
+## [2.3.0] - Unreleased (date set on the Maven Central release)
 
-The version number now follows s2-util, which it is used with (2.2.1 comes after 1.3.0). The bundled s2-core is 2.2.1 as well.
+The version number now follows s2-util, which it is used with (2.3.0 comes after 1.3.0). The bundled s2-core is 2.3.0 as well.
 
 ### Added
 

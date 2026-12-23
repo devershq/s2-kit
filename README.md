@@ -83,7 +83,7 @@ Add the following dependency to your `build.gradle` or `pom.xml`.
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2.internal:s2-kit:2.2.1'
+    implementation 'io.github.devers2.internal:s2-kit:2.3.0'
 }
 ```
 
@@ -93,7 +93,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
@@ -106,10 +106,10 @@ Depending on your application's requirements, you can optionally include compani
 
 | Module | Type & Coordinates | Key Features & Purpose |
 | :--- | :--- | :--- |
-| **`s2-validator`** | Library<br>`io.github.devers2:s2-validator:2.2.1` | **Cross-Platform Dynamic Validator**<br>• Author validation rules once in Java and synchronize seamlessly with client-side JavaScript (`s2.validator.js`).<br>• 30+ built-in rules (email, phone, date, etc.) with smart Korean particle interpolation (`{0|은/는}`).<br>• Fluent chaining API, conditional validation (`when`/`and`), nested/collection object validation.<br>• Seamless Spring MVC integration via `S2BindValidator` (`BindingResult`). |
+| **`s2-validator`** | Library<br>`io.github.devers2:s2-validator:2.3.0` | **Cross-Platform Dynamic Validator**<br>• Author validation rules once in Java and synchronize seamlessly with client-side JavaScript (`s2.validator.js`).<br>• 30+ built-in rules (email, phone, date, etc.) with smart Korean particle interpolation (`{0|은/는}`).<br>• Fluent chaining API, conditional validation (`when`/`and`), nested/collection object validation.<br>• Seamless Spring MVC integration via `S2BindValidator` (`BindingResult`). |
 | **`s2-validator-plugin`** | Gradle Plugin<br>`id 'io.github.devers2.validator' version '2.2.0'` | **Compile-Time Field Validation** *(Optional companion for `s2-validator`)*<br>• AST-based static analysis during build (`compileJava`).<br>• Inspects `.field("fieldName")` in `S2Validator.<DTO>builder()` to verify fields exist on the target DTO class, preventing field mismatches or refactoring regressions before runtime.<br>• Zero configuration required (Gradle only). |
-| **`s2-jpa`** | Library<br>`io.github.devers2:s2-jpa:2.2.1` | **Dynamic JPQL Query Builder**<br>• Template-based dynamic query construction using `S2Jpql` with `{{=key}}` placeholders.<br>• Fluent conditional parameter and clause binding (`bindClause`, `bindParameter`, `bindOrderBy`).<br>• Safe LIKE search with `LikeMode` (ANYWHERE, START, END) preventing injection. |
-| **`s2-util`** *(Bundle)* | Library<br>`io.github.devers2:s2-util:2.2.1` | **Do not combine with s2-kit.**<br>• The bundle carries the `s2-core` classes inside its JAR, so they would sit on the classpath twice next to the `s2-core` that `s2-kit` brings.<br>• With `s2-kit`, add the individual modules above (`s2-validator`, `s2-jpa`). |
+| **`s2-jpa`** | Library<br>`io.github.devers2:s2-jpa:2.3.0` | **Dynamic JPQL Query Builder**<br>• Template-based dynamic query construction using `S2Jpql` with `{{=key}}` placeholders.<br>• Fluent conditional parameter and clause binding (`bindClause`, `bindParameter`, `bindOrderBy`).<br>• Safe LIKE search with `LikeMode` (ANYWHERE, START, END) preventing injection. |
+| **`s2-util`** *(Bundle)* | Library<br>`io.github.devers2:s2-util:2.3.0` | **Do not combine with s2-kit.**<br>• The bundle carries the `s2-core` classes inside its JAR, so they would sit on the classpath twice next to the `s2-core` that `s2-kit` brings.<br>• With `s2-kit`, add the individual modules above (`s2-validator`, `s2-jpa`). |
 
 **Example Dependency Setup (Gradle):**
 
@@ -123,7 +123,7 @@ plugins {
 
 dependencies {
     // Base: s2-kit (s2-core is included automatically)
-    implementation 'io.github.devers2.internal:s2-kit:2.2.1'
+    implementation 'io.github.devers2.internal:s2-kit:2.3.0'
 
     // [Optional] PDF stamps, page numbers and merging (S2PdfUtil)
     // implementation 'org.apache.pdfbox:pdfbox:3.0.8'
@@ -132,10 +132,10 @@ dependencies {
     // implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
 
     // [Optional] Server & Client Unified Validation
-    implementation 'io.github.devers2:s2-validator:2.2.1'
+    implementation 'io.github.devers2:s2-validator:2.3.0'
 
     // [Optional] Dynamic JPQL Queries
-    implementation 'io.github.devers2:s2-jpa:2.2.1'
+    implementation 'io.github.devers2:s2-jpa:2.3.0'
 
     // ⚠️ Not the s2-util bundle: it carries s2-core inside and would overlap with s2-kit
 }
@@ -148,7 +148,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 
 
@@ -156,14 +156,14 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-validator</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 
 <!-- [Optional] s2-jpa -->
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-jpa</artifactId>
-    <version>2.2.1</version>
+    <version>2.3.0</version>
 </dependency>
 ```
 
@@ -607,7 +607,7 @@ This library is provided under the **Apache License 2.0**. You are free to use, 
 
 ---
 
-s2-kit Version: 2.2.1 (2026-12-02)
+s2-kit Version: 2.3.0 (2026-12-24)
 
 [//]: # 'S2_DEPS_INFO_START'
 
