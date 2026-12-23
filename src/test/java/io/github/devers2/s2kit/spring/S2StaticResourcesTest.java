@@ -37,6 +37,13 @@ class S2StaticResourcesTest {
     static class App {
     }
 
+    /** 값을 Object 로 넘긴다 — String 을 받는 쪽은 Spring 7 에서 없어져, 6 으로 컴파일한 시험이 7 에서 깨진다(spring7Test) */
+    private static MockEnvironment environment(String name, Object value) {
+        MockEnvironment env = new MockEnvironment();
+        env.setProperty(name, value);
+        return env;
+    }
+
     private static AnnotationConfigWebApplicationContext context(MockEnvironment env) {
         AnnotationConfigWebApplicationContext ctx = new AnnotationConfigWebApplicationContext();
         ctx.setEnvironment(env);
@@ -75,7 +82,7 @@ class S2StaticResourcesTest {
 
     @Test
     void 지문_주소는_1년_캐시_예전_주소는_no_cache_모르는_지문은_404_no_store() throws Exception {
-        try (AnnotationConfigWebApplicationContext ctx = context(new MockEnvironment().withProperty("s2.kit.web.static.immutable", "true"))) {
+        try (AnnotationConfigWebApplicationContext ctx = context(environment("s2.kit.web.static.immutable", "true"))) {
             MockMvc mvc = MockMvcBuilders.webAppContextSetup(ctx).build();
             S2StaticResources r = ctx.getBean(S2StaticResources.class);
             String base = r.base("s2-kit");
@@ -98,7 +105,7 @@ class S2StaticResourcesTest {
             MockMvc mvc = MockMvcBuilders.webAppContextSetup(ctx).build();
             assertEquals("no-cache", cacheControl(mvc, ctx.getBean(S2StaticResources.class).base("s2-kit") + "js/s2.util.js", 200));
         }
-        try (AnnotationConfigWebApplicationContext ctx = context(new MockEnvironment().withProperty("spring.web.resources.chain.cache", "false"))) {
+        try (AnnotationConfigWebApplicationContext ctx = context(environment("spring.web.resources.chain.cache", "false"))) {
             MockMvc mvc = MockMvcBuilders.webAppContextSetup(ctx).build();
             assertEquals("no-cache", cacheControl(mvc, ctx.getBean(S2StaticResources.class).base("s2-kit") + "js/s2.util.js", 200));
         }
@@ -140,7 +147,7 @@ class S2StaticResourcesTest {
 
     @Test
     void 끄면_등록하지_않는다() {
-        try (AnnotationConfigWebApplicationContext ctx = context(new MockEnvironment().withProperty("s2.kit.web.static.enabled", "false"))) {
+        try (AnnotationConfigWebApplicationContext ctx = context(environment("s2.kit.web.static.enabled", "false"))) {
             assertTrue(ctx.getBeansOfType(S2StaticResources.class).isEmpty());
         }
     }

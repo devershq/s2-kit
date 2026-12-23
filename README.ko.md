@@ -63,8 +63,8 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 - **📁 파일 관리** — `FileManager`, `S2File`, `S2RemoteFile`을 통한 로컬 및 원격(SFTP/JSch, Spring) 파일 처리. `S2UploadQueue`는 대량·대용량
   업로드를 백그라운드에서 보내고, 실패하면 멈춘 곳부터 이어서 다시 시도
 - **📄 페이징** — 목록/검색 UI를 위한 `S2PaginationInfo`, `S2PaginationTag`, `S2SearchVO`, 무한 스크롤용 키셋 페이지 처리(`S2Keyset`) 제공
-- **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`, `S2RestApiUtil`
-- **🔧 범용 헬퍼** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
+- **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`
+- **🔧 범용 헬퍼** — `S2RestApiUtil`(Spring 없이 REST 호출), `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ 자료구조** — `S2LruMap` (`LinkedHashMap` 기반 LRU 캐시)
 - **📑 PDF 후처리** — `S2PdfUtil`: 텍스트·쪽 번호·이미지·QR 스탬프, 워터마크, PDF·이미지 병합, 쪽 수 조회와 쪽 이미지 변환 (Apache PDFBox, 선택)
 - **💬 사용자용 문구** — 사용자에게 보일 수 있는 실패는 메시지 키를 담아 요청 언어(영어·한국어)로 보여 줌
@@ -431,6 +431,27 @@ public void audit(JoinPoint joinPoint, Audited audited) {
     Object userId = S2ContextUtil.getJoinPointParameter(joinPoint, "userId");
 }
 ```
+
+#### REST 호출 (`S2RestApiUtil`)
+
+JDK `HttpClient` 를 쓰고 Spring 타입을 쓰지 않으므로, Spring 버전과 상관없이(Spring 이 없어도) 똑같이 동작합니다.
+
+```java
+S2RestApiUtil.Response response = S2RestApiUtil.post("https://api.example.com/users")
+        .bearer(token)
+        .json(Map.of("name", "Kim"))            // 또는 form(이름, 값), file(이름, 경로), body(바이트, 형식)
+        .timeout(Duration.ofSeconds(5))         // 본문을 다 받을 때까지 전체 시간 (기본 30초)
+        .send();
+if (response.isSuccess()) {                     // 4xx·5xx 는 예외가 아니라 응답으로 돌려줌
+    UserDto user = S2JsonUtil.fromJson(response.text(), UserDto.class);
+}
+
+// 경로에 넣는 값은 encode 로 감쌉니다
+S2RestApiUtil.delete("https://api.example.com/users/" + S2RestApiUtil.encode(email)).bearer(token).send();
+```
+
+- `send()` 는 응답을 끝까지 받지 못했을 때만 `IOException` 을 던집니다(연결 실패, 시간 초과, 본문이 `maxResponseBytes`(기본 10MB)를 넘음).
+- 리다이렉트는 따라가지 않고 3xx 를 그대로 돌려줍니다. 로그에는 호스트만 남기고 경로·쿼리·헤더 값은 남기지 않습니다.
 
 #### JSON 헬퍼 (`S2JsonUtil`, s2-core)
 

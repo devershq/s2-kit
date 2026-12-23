@@ -352,7 +352,7 @@ dependencies {
     testImplementation(libs.bucket4j.core) // S2RateLimiter 시험
     testImplementation(libs.jakarta.servlet.api) // S2PaginationTag 시험 (TagSupport)
     testImplementation(libs.jakarta.servlet.jsp)
-    testImplementation(libs.spring6.context) // S2AnnotationResolver, S2RestApiUtil 시험
+    testImplementation(libs.spring6.context) // S2AnnotationResolver 시험
     testImplementation(libs.spring6.web)
     testImplementation(libs.spring6.webmvc) // S2StaticResourcesConfiguration 시험
     testImplementation(libs.spring6.test) // MockMvc
@@ -496,8 +496,43 @@ val jsTest by tasks.registering {
     }
 }
 
+// ========================================================================
+// ⭐ [Spring 7 시험] Spring 6 으로 컴파일한 클래스를 다시 컴파일하지 않고 Spring 7 에서 실행한다.
+//   - HttpHeaders 가 Map 이 아니게 된 것처럼 "컴파일은 되는데 실행에서 깨지는" 변경은 이렇게 해야만 잡힌다.
+//   - Spring 에 기대는 시험만 돌린다. 새 시험을 더하면 아래 filter 에도 넣는다.
+// ========================================================================
+val spring7TestRuntime: Configuration by configurations.creating {
+    description = "Test runtime classpath with Spring 7 instead of Spring 6."
+    isCanBeConsumed = false
+    extendsFrom(configurations.testImplementation.get(), configurations.testRuntimeOnly.get())
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+    }
+    resolutionStrategy.eachDependency {
+        when (requested.group) {
+            "org.springframework" -> useVersion(libs.versions.spring.framework.get7().get())
+            "org.springframework.integration" -> useVersion(libs.versions.spring.integration.get7().get())
+        }
+    }
+}
+
+val spring7Test by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Runs the Spring-dependent tests, compiled against Spring 6, on Spring 7."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().output + sourceSets.main.get().output + spring7TestRuntime
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("io.github.devers2.s2kit.spring.*")
+        includeTestsMatching("io.github.devers2.s2kit.file.SftpIntegrationTest${'$'}Spring")
+    }
+}
+
 tasks.named("check") {
-    dependsOn(jsTest)
+    dependsOn(jsTest, spring7Test)
 }
 
 // --------------------------------------------------------------------------------------

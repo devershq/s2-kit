@@ -64,8 +64,8 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 - **📁 File Management** — Local and remote (SFTP/JSch, Spring) file operations via `FileManager`, `S2File`, `S2RemoteFile`;
   `S2UploadQueue` sends bulk and large uploads in the background with retries that resume
 - **📄 Pagination** — Ready-to-use `S2PaginationInfo`, `S2PaginationTag`, and `S2SearchVO` for list/search UIs, plus keyset pagination (`S2Keyset`) for infinite scroll
-- **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver`, `S2RestApiUtil` for Spring-based apps
-- **🔧 General Helpers** — `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
+- **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver` for Spring-based apps
+- **🔧 General Helpers** — `S2RestApiUtil` (REST calls without Spring), `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ Data Structures** — `S2LruMap` (LRU cache backed by `LinkedHashMap`)
 - **📑 PDF Post-processing** — `S2PdfUtil`: text, page number, image and QR stamps, watermarks, PDF and image merging, page count and page images (Apache PDFBox, optional)
 - **💬 Messages for Users** — failures a user may see carry a message key, shown in the request's language (English, Korean)
@@ -435,6 +435,27 @@ public void audit(JoinPoint joinPoint, Audited audited) {
     Object userId = S2ContextUtil.getJoinPointParameter(joinPoint, "userId");
 }
 ```
+
+#### REST calls (`S2RestApiUtil`)
+
+Uses the JDK `HttpClient` and no Spring type, so it works the same with any Spring version and without Spring.
+
+```java
+S2RestApiUtil.Response response = S2RestApiUtil.post("https://api.example.com/users")
+        .bearer(token)
+        .json(Map.of("name", "Kim"))            // or form(name, value), file(name, path), body(bytes, type)
+        .timeout(Duration.ofSeconds(5))         // the whole call, body included (default 30 s)
+        .send();
+if (response.isSuccess()) {                     // 4xx and 5xx are returned, not thrown
+    UserDto user = S2JsonUtil.fromJson(response.text(), UserDto.class);
+}
+
+// Wrap a value put into the path
+S2RestApiUtil.delete("https://api.example.com/users/" + S2RestApiUtil.encode(email)).bearer(token).send();
+```
+
+- `send()` throws `IOException` only when no complete answer arrived (connection failure, timeout, body over `maxResponseBytes`, default 10 MB).
+- Redirects are not followed: a 3xx is returned as it is. Logs contain the host only, never the path, query or header values.
 
 #### JSON Helpers (`S2JsonUtil`, s2-core)
 

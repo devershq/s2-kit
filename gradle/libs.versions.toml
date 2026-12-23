@@ -34,6 +34,9 @@ testcontainers = "2.0.5"
 spring-framework-5 = "5.3.39"
 spring-framework-6 = "6.2.19"
 spring-integration = "6.5.10"
+# spring7Test 전용 — 6 으로 컴파일한 클래스를 Spring 7 에서 실행해 본다 (배포 의존성 아님)
+spring-framework-7 = "7.1.1"
+spring-integration-7 = "7.2.1"
 
 # Servlet / JSP
 javax-servlet-api = "4.0.1"
