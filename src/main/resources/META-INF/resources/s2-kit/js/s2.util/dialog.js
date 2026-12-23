@@ -385,6 +385,8 @@ export const dialogPart = {
    * @param {string} [option.titleSize = '1.125rem'] - 제목의 폰트 크기 (CSS 값).
    * @param {string} [option.headerHtml = ''] - 제목 외에 헤더에 추가될 HTML 콘텐츠.
    * @param {boolean} [option.hideHeader = false] - 헤더를 숨기기.
+   * @param {number} [option.zIndex] - 이 모달만의 겹침 순서. 화면의 다른 요소에 가려질 때만 준다 — 높이면 모달 안에서 연 달력·선택 목록(body 에 붙는 것)이
+   *   모달 뒤로 숨을 수 있다. 모든 모달은 CSS 변수 `--s2-z-modal`(기본 3000)로 바꾼다.
    * @param {function} [callback] - 모달이 DOM에 추가된 후 실행될 콜백 함수. 첫 번째 인자로 모달의 셀렉터(#s2-modal-N)를 전달한다.
    * @returns {string} - 생성된 모달의 CSS 셀렉터 문자열 (예: '#s2-modal-1').
    *
@@ -433,6 +435,9 @@ export const dialogPart = {
         isAppend: true,
         onNodeReady: (node) => {
           if (node) {
+            if (option.zIndex !== undefined && option.zIndex !== null) {
+              node.style.zIndex = option.zIndex;
+            }
             const closeButton = node.querySelector('.close-button');
             if (closeButton) {
               closeButton.addEventListener('click', () => {

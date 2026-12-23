@@ -26,8 +26,8 @@
   position: fixed;
   top: 0;
   left: 0;
-  /* 페이지의 어떤 요소보다 위(쓰는 화면에 1만~10만대 값이 흔해 낮추지 않는다). 알림·확인 창과 토스트만 이보다 위 — 순서와 바꾸는 법은 s2.util.css 맨 위 */
-  z-index: var(--s2-z-loading, 7777777);
+  /* 페이지의 웬만한 요소보다 위. 알림·확인 창과 토스트만 이보다 위 — 순서와 바꾸는 법은 s2.util.css 맨 위 */
+  z-index: var(--s2-z-loading, 2147482000);
   width: 100%;
   height: 100%;
   box-sizing: content-box;

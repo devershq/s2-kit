@@ -450,14 +450,18 @@ MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // throws S2JsonException 
 
 #### Stacking order (`s2.util.css`, `s2.loading.css`)
 
-Modal 3000 < loading 7777777 < alert/confirm 2147483000 < toast 2147483100 (the browser maximum is 2147483647). If your page has elements above loading, or you want another order, set the variables in your own CSS (only the ones you need).
+Modal 3000 < loading 2147482000 < alert/confirm 2147483000 < toast 2147483100 (the browser maximum is 2147483647). To change them, set the variables in your own CSS (only the ones you need).
 
 ```css
 :root {
+  --s2-z-modal: 3000;
   --s2-z-loading: 2147482000;
-  /* --s2-z-modal: 3000; --s2-z-dialog: 2147483000; --s2-z-toast: 2147483100; */
+  --s2-z-dialog: 2147483000;
+  --s2-z-toast: 2147483100;
 }
 ```
+
+Modals stay low so that date pickers and select lists opened inside them (attached to `body`, usually at 3001-99999) show above the modal. To raise one modal that is covered by something else, use `S2Util.showModal(content, { zIndex: 50000 })`.
 
 A `<dialog>` opened with `showModal()` sits in the browser's top layer, above any z-index. Alerts, confirms and toasts are therefore placed inside the open dialog, and moved to `body` when it closes.
 

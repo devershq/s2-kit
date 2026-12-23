@@ -101,3 +101,19 @@ test('validate leaves an empty optional field to required', () => {
   assert.equal(validate({ minlength: '5' }, 'abc')[0], false);
   assert.equal(validate({ minlength: '5', required: '' }, '')[0], false);
 });
+
+test('showModal raises only the modal that asks for it', () => {
+  globalThis.document.querySelectorAll = () => [];
+  globalThis.document.getElementById = () => null;
+  const original = S2Util.replaceChildren;
+  const node = { style: {}, querySelector: () => null };
+  S2Util.replaceChildren = (host, html, options) => options.onNodeReady(node);
+  try {
+    S2Util.showModal('a', { title: 't' });
+    assert.equal(node.style.zIndex, undefined);
+    S2Util.showModal('a', { title: 't', zIndex: 50000 });
+    assert.equal(node.style.zIndex, 50000);
+  } finally {
+    S2Util.replaceChildren = original;
+  }
+});
