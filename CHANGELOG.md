@@ -89,6 +89,7 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 - `S2SftpFileManagerImpl.readFile` reports a missing file as `s2kit.file.notFound` without an error log, like the S3
   implementation. It used to wrap it as `s2kit.file.downloadFailed` and log an ERROR with the stack trace, so callers
   that fall back to another file filled the log.
+- The inside of `s2.util.js` is split into files under `js/s2.util/` (text, data, dialogs, validation). The import path and `S2Util` are unchanged. If you copy the file by hand, copy this folder too.
 
 ### Fixed
 

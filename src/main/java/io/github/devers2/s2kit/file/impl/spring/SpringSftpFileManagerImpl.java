@@ -38,6 +38,7 @@ import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2kit.file.FileManager;
 import io.github.devers2.s2kit.file.S2FileExistsException;
 import io.github.devers2.s2kit.file.S2ResourceInputStream;
+import io.github.devers2.s2kit.file.impl.S2RemotePaths;
 import io.github.devers2.s2kit.file.impl.S2TransferWatchdog;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
@@ -167,7 +168,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
             try (InputStream bufferedInput = new BufferedInputStream(fileData);
                     CountingInputStream countingInput = new CountingInputStream(bufferedInput, new SessionUse(sessionPool, session))) {
                 // 디렉토리가 없으면 생성 (saveName 에 하위 폴더가 있을 수 있으므로 대상 파일의 상위 폴더)
-                String remoteDir = parentDirOf(remoteFileFullPath);
+                String remoteDir = S2RemotePaths.parentOf(remoteFileFullPath);
                 if (remoteDir != null) {
                     createDirectoryIfNotExists(session, remoteDir);
                 }
@@ -305,26 +306,14 @@ public class SpringSftpFileManagerImpl implements FileManager {
      */
     private void createDirectoryIfNotExists(SftpSession session, String path) {
         try {
-            String[] folders = path.split("/");
-            StringBuilder fullPath = new StringBuilder();
-            // 상대 경로는 접속 계정의 홈 기준이므로 앞에 "/" 를 붙이지 않는다 (붙이면 파일과 다른 곳에 폴더가 생김)
-            boolean absolute = path.startsWith("/");
-
-            for (String folder : folders) {
-                if (folder.isBlank())
-                    continue;
-
-                if (absolute || fullPath.length() > 0) {
-                    fullPath.append("/");
-                }
-                fullPath.append(folder);
-                if (!session.exists(fullPath.toString())) {
+            for (String folder : S2RemotePaths.withParents(path)) {
+                if (!session.exists(folder)) {
                     try {
-                        session.mkdir(fullPath.toString());
-                        logger.debug("Created directory: {}", fullPath);
+                        session.mkdir(folder);
+                        logger.debug("Created directory: {}", folder);
                     } catch (IOException e) {
                         // 동시에 같은 폴더로 올리는 다른 요청이 먼저 만들었을 수 있다 (확인과 생성 사이의 경쟁). 생겼으면 성공으로 본다
-                        if (!session.exists(fullPath.toString())) {
+                        if (!session.exists(folder)) {
                             throw e;
                         }
                     }
@@ -347,12 +336,12 @@ public class SpringSftpFileManagerImpl implements FileManager {
             return FileManager.super.writeFile(source, savePath, saveName, overwrite, null);
         }
         String target = S2FileUtil.resolveRemoteWithin(savePath, saveName);
-        String part = partPathOf(target, resumeKey);
+        String part = S2RemotePaths.partOf(target, resumeKey);
         SftpSession session = null;
         try {
             long sourceSize = java.nio.file.Files.size(source);
             session = borrowSessionSafely();
-            String remoteDir = parentDirOf(target);
+            String remoteDir = S2RemotePaths.parentOf(target);
             if (remoteDir != null) {
                 createDirectoryIfNotExists(session, remoteDir);
             }
@@ -412,7 +401,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
         if (resumeKey == null) {
             return;
         }
-        String part = partPathOf(S2FileUtil.resolveRemoteWithin(savePath, saveName), resumeKey);
+        String part = S2RemotePaths.partOf(S2FileUtil.resolveRemoteWithin(savePath, saveName), resumeKey);
         SftpSession session = null;
         try {
             session = borrowSessionSafely();
@@ -433,24 +422,6 @@ public class SpringSftpFileManagerImpl implements FileManager {
                 }
             }
         }
-    }
-
-    /** 대상 옆의 숨김 부분 파일 경로: {@code <폴더>/.<이름>.<resumeKey>.s2part} */
-    private static String partPathOf(String target, String resumeKey) {
-        if (!resumeKey.matches("[A-Za-z0-9_-]{1,64}")) {
-            throw new IllegalArgumentException("resumeKey must be 1-64 letters, digits, '-' or '_': " + resumeKey);
-        }
-        int index = target.lastIndexOf('/');
-        return target.substring(0, index + 1) + "." + target.substring(index + 1) + "." + resumeKey + ".s2part";
-    }
-
-    /** 정규화된 원격 파일 경로의 상위 폴더 (상위 폴더가 홈이면 null) */
-    private static String parentDirOf(String remoteFilePath) {
-        int index = remoteFilePath.lastIndexOf('/');
-        if (index < 0) {
-            return null;
-        }
-        return index == 0 ? "/" : remoteFilePath.substring(0, index);
     }
 
     /**

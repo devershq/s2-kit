@@ -580,136 +580,15 @@ class S2Day {
 
     let result;
 
-    // 옵션 정규화 (월/연 전용)
-    let tzMode = 'local';
-    let fixedOffset = null; // 분 단위. null일 땐 local
-    if (options && typeof options === 'object') {
-      const tzOpt = typeof options.tz === 'string' ? options.tz.toLowerCase() : undefined;
-      if (tzOpt === 'utc') {
-        tzMode = 'utc';
-        fixedOffset = 0;
-      } else if (tzOpt === 'offset') {
-        tzMode = 'offset';
-        fixedOffset = typeof options.offsetMinutes === 'number' ? options.offsetMinutes : 0;
-      }
-    }
-
-    const getYearMonthByOffset = (ms, offsetMinutes) => {
-      const shifted = new Date(ms + offsetMinutes * 60000);
-      return { y: shifted.getUTCFullYear(), m: shifted.getUTCMonth(), base: shifted };
-    };
-    // 소수 개월: 앵커(other + whole 개월)에서 남은 시간을 그쪽 이웃 앵커까지의 길이로 나눈다 (dayjs 와 같은 방식)
-    const fractionalMonths = (whole, anchorAt) => {
-      const anchor = anchorAt(whole);
-      const neighbour = anchorAt(thisMs < anchor ? whole - 1 : whole + 1);
-      return whole + (thisMs - anchor) / Math.abs(neighbour - anchor);
-    };
-    // add() 와 같이 월말을 넘기면 그 달의 마지막 날로 맞춘다 (1/31 에서 1개월 뒤는 2/28)
-    const clampDay = (y, m, d) => Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
-    const buildMsFromYMDHMSOffset = (y, m, d, hh, mm, ss, ms, offsetMinutes) => {
-      return Date.UTC(y, m, d, hh, mm, ss, ms) - offsetMinutes * 60000;
-    };
-
     switch (typeof unit === 'string' ? unit.toLowerCase() : unit) {
       case 'month':
-      case 'months': {
-        if (tzMode === 'local') {
-          // 로컬 타임존 기준 기존 로직 유지
-          const whole = (this.year() - other.year()) * 12 + (this.month() - other.month());
-          result = whole;
-          const thatDate = other.add(whole, 'month');
-
-          if (diffMs > 0) {
-            if (this.isBefore(thatDate)) result -= 1;
-          } else if (diffMs < 0) {
-            if (this.isAfter(thatDate)) result += 1;
-          }
-
-          if (float) {
-            result = fractionalMonths(whole, (months) => other.add(months, 'month').toDate().getTime());
-          }
-        } else {
-          // UTC 또는 고정 오프셋 기준 달력으로 연/월 계산 (local의 setMonth 오버플로우 동작과 동일하게 처리)
-          const off = fixedOffset ?? 0;
-          const a = getYearMonthByOffset(thisMs, off);
-          const b = getYearMonthByOffset(otherMs, off);
-          const whole = (a.y - b.y) * 12 + (a.m - b.m);
-          result = whole;
-
-          // other(+off)를 기준으로 months를 더한다 (월말은 clampDay 로 보정)
-          const bShift = new Date(otherMs + off * 60000);
-          const y0 = bShift.getUTCFullYear();
-          const m0 = bShift.getUTCMonth();
-          const d0 = bShift.getUTCDate();
-          const hh0 = bShift.getUTCHours();
-          const mm0 = bShift.getUTCMinutes();
-          const ss0 = bShift.getUTCSeconds();
-          const ms0 = bShift.getUTCMilliseconds();
-
-          const anchorAt = (months) =>
-            buildMsFromYMDHMSOffset(y0, m0 + months, clampDay(y0, m0 + months, d0), hh0, mm0, ss0, ms0, off);
-          const anchorMs = anchorAt(whole);
-
-          if (diffMs > 0) {
-            if (thisMs < anchorMs) result -= 1;
-          } else if (diffMs < 0) {
-            if (thisMs > anchorMs) result += 1;
-          }
-
-          if (float) {
-            result = fractionalMonths(whole, anchorAt);
-          }
-        }
+      case 'months':
+        result = this._monthsSince(other, float, _fixedOffset(options));
         break;
-      }
       case 'year':
-      case 'years': {
-        if (tzMode === 'local') {
-          const whole = (this.year() - other.year()) * 12 + (this.month() - other.month());
-          let monthDiff = whole;
-          const thatDate = other.add(whole, 'month');
-          if (diffMs > 0) {
-            if (this.isBefore(thatDate)) monthDiff -= 1;
-          } else if (diffMs < 0) {
-            if (this.isAfter(thatDate)) monthDiff += 1;
-          }
-          if (float) {
-            monthDiff = fractionalMonths(whole, (months) => other.add(months, 'month').toDate().getTime());
-          }
-          result = monthDiff / 12;
-        } else {
-          const off = fixedOffset ?? 0;
-          const a = getYearMonthByOffset(thisMs, off);
-          const b = getYearMonthByOffset(otherMs, off);
-          const whole = (a.y - b.y) * 12 + (a.m - b.m);
-          let monthDiff = whole;
-
-          // other(+off)를 기준으로 months를 더한다 (월말은 clampDay 로 보정)
-          const bShift = new Date(otherMs + off * 60000);
-          const y0 = bShift.getUTCFullYear();
-          const m0 = bShift.getUTCMonth();
-          const d0 = bShift.getUTCDate();
-          const hh0 = bShift.getUTCHours();
-          const mm0 = bShift.getUTCMinutes();
-          const ss0 = bShift.getUTCSeconds();
-          const ms0 = bShift.getUTCMilliseconds();
-          const anchorAt = (months) =>
-            buildMsFromYMDHMSOffset(y0, m0 + months, clampDay(y0, m0 + months, d0), hh0, mm0, ss0, ms0, off);
-          const anchorMs = anchorAt(whole);
-
-          if (diffMs > 0) {
-            if (thisMs < anchorMs) monthDiff -= 1;
-          } else if (diffMs < 0) {
-            if (thisMs > anchorMs) monthDiff += 1;
-          }
-          if (float) {
-            monthDiff = fractionalMonths(whole, anchorAt);
-          }
-
-          result = monthDiff / 12;
-        }
+      case 'years':
+        result = this._monthsSince(other, float, _fixedOffset(options)) / 12;
         break;
-      }
       case 'day':
       case 'days':
         result = diffMs / 86400000; // (1000 * 60 * 60 * 24)
@@ -739,6 +618,49 @@ class S2Day {
   }
 
   /**
+   * [내부용] other 에서 이 날짜까지의 개월 수. 소수가 아니면 다 채운 개월만 센다.
+   *
+   * @param {S2Date} other - 기준 날짜
+   * @param {boolean} float - 한 달 미만을 소수로 넣을지 여부
+   * @param {number|null} offset - 달력 기준 오프셋(분). null 이면 로컬 타임존
+   * @returns {number}
+   * @private
+   */
+  _monthsSince(other, float, offset) {
+    const thisMs = this.toDate().getTime();
+    const otherMs = other.toDate().getTime();
+
+    let whole;
+    let anchorAt; // other 에서 months 개월 뒤의 시각. 월말을 넘기면 add() 처럼 그 달의 마지막 날로 맞춘다 (1/31 에서 1개월 뒤는 2/28)
+    if (offset === null) {
+      whole = (this.year() - other.year()) * 12 + (this.month() - other.month());
+      anchorAt = (months) => other.add(months, 'month').toDate().getTime();
+    } else {
+      // 오프셋만큼 옮긴 뒤 UTC 필드를 읽으면 그 지역의 달력이 된다
+      const a = new Date(thisMs + offset * 60000);
+      const b = new Date(otherMs + offset * 60000);
+      const y = b.getUTCFullYear();
+      const m = b.getUTCMonth();
+      const timeOfDay = [b.getUTCHours(), b.getUTCMinutes(), b.getUTCSeconds(), b.getUTCMilliseconds()];
+      whole = (a.getUTCFullYear() - y) * 12 + (a.getUTCMonth() - m);
+      anchorAt = (months) => {
+        const lastDay = new Date(Date.UTC(y, m + months + 1, 0)).getUTCDate();
+        return Date.UTC(y, m + months, Math.min(b.getUTCDate(), lastDay), ...timeOfDay) - offset * 60000;
+      };
+    }
+
+    const anchor = anchorAt(whole);
+    if (float) {
+      // 앵커에서 남은 시간을 그쪽 이웃 앵커까지의 길이로 나눈다 (dayjs 와 같은 방식)
+      const neighbour = anchorAt(thisMs < anchor ? whole - 1 : whole + 1);
+      return whole + (thisMs - anchor) / Math.abs(neighbour - anchor);
+    }
+    if (thisMs > otherMs && thisMs < anchor) return whole - 1;
+    if (thisMs < otherMs && thisMs > anchor) return whole + 1;
+    return whole;
+  }
+
+  /**
    * 지정된 단위의 시작 시간으로 설정된 새 S2Date 객체를 반환한다.
    *
    * @param {'year' | 'month' | 'day' | 'hour' | 'minute' | 'second'} unit - 단위 (복수형 허용)
@@ -755,89 +677,7 @@ class S2Day {
    * S2Date('2025-10-30T23:30:00+09:00', 'YYYY-MM-DDTHH:mm:ssZ').startOf('day', { tz: 'offset', offsetMinutes: 540 })
    */
   startOf(unit, options = undefined) {
-    const mode = options && typeof options.tz === 'string' ? options.tz.toLowerCase() : 'local';
-    const off =
-      mode === 'utc'
-        ? 0
-        : mode === 'offset'
-          ? typeof options.offsetMinutes === 'number'
-            ? options.offsetMinutes
-            : 0
-          : null;
-
-    if (off === null) {
-      const newDate = new Date(this._date);
-      switch (typeof unit === 'string' ? unit.toLowerCase() : unit) {
-        case 'year':
-        case 'years':
-          newDate.setMonth(0, 1);
-          newDate.setHours(0, 0, 0, 0);
-          break;
-        case 'month':
-        case 'months':
-          newDate.setDate(1);
-          newDate.setHours(0, 0, 0, 0);
-          break;
-        case 'day':
-        case 'days':
-          newDate.setHours(0, 0, 0, 0);
-          break;
-        case 'hour':
-        case 'hours':
-          newDate.setMinutes(0, 0, 0);
-          break;
-        case 'minute':
-        case 'minutes':
-          newDate.setSeconds(0, 0);
-          break;
-        case 'second':
-        case 'seconds':
-          newDate.setMilliseconds(0);
-          break;
-        default:
-          throw new Error(`[S2Date] Unknown unit: ${unit}`);
-      }
-      const result = new S2Day(newDate);
-      if (!this._isValid) result._setValid(false);
-      return result;
-    }
-
-    // UTC/고정 오프셋 기준으로 경계 내림
-    const shifted = new Date(this._date.getTime() + off * 60000);
-    switch (typeof unit === 'string' ? unit.toLowerCase() : unit) {
-      case 'year':
-      case 'years':
-        shifted.setUTCMonth(0, 1);
-        shifted.setUTCHours(0, 0, 0, 0);
-        break;
-      case 'month':
-      case 'months':
-        shifted.setUTCDate(1);
-        shifted.setUTCHours(0, 0, 0, 0);
-        break;
-      case 'day':
-      case 'days':
-        shifted.setUTCHours(0, 0, 0, 0);
-        break;
-      case 'hour':
-      case 'hours':
-        shifted.setUTCMinutes(0, 0, 0);
-        break;
-      case 'minute':
-      case 'minutes':
-        shifted.setUTCSeconds(0, 0);
-        break;
-      case 'second':
-      case 'seconds':
-        shifted.setUTCMilliseconds(0);
-        break;
-      default:
-        throw new Error(`[S2Date] Unknown unit: ${unit}`);
-    }
-    const resultUtcMs = shifted.getTime() - off * 60000;
-    const result = new S2Day(new Date(resultUtcMs));
-    if (!this._isValid) result._setValid(false);
-    return result;
+    return this._edgeOf(unit, _fixedOffset(options), false);
   }
 
   /**
@@ -857,87 +697,58 @@ class S2Day {
    * S2Date('2025-10-30T23:30:00+09:00', 'YYYY-MM-DDTHH:mm:ssZ').endOf('day', { tz: 'offset', offsetMinutes: 540 })
    */
   endOf(unit, options = undefined) {
-    const mode = options && typeof options.tz === 'string' ? options.tz.toLowerCase() : 'local';
-    const off =
-      mode === 'utc'
-        ? 0
-        : mode === 'offset'
-          ? typeof options.offsetMinutes === 'number'
-            ? options.offsetMinutes
-            : 0
-          : null;
+    return this._edgeOf(unit, _fixedOffset(options), true);
+  }
 
-    if (off === null) {
-      const newDate = new Date(this._date);
-      switch (typeof unit === 'string' ? unit.toLowerCase() : unit) {
-        case 'year':
-        case 'years':
-          newDate.setMonth(11, 31);
-          newDate.setHours(23, 59, 59, 999);
-          break;
-        case 'month':
-        case 'months':
-          newDate.setMonth(newDate.getMonth() + 1, 0);
-          newDate.setHours(23, 59, 59, 999);
-          break;
-        case 'day':
-        case 'days':
-          newDate.setHours(23, 59, 59, 999);
-          break;
-        case 'hour':
-        case 'hours':
-          newDate.setMinutes(59, 59, 999);
-          break;
-        case 'minute':
-        case 'minutes':
-          newDate.setSeconds(59, 999);
-          break;
-        case 'second':
-        case 'seconds':
-          newDate.setMilliseconds(999);
-          break;
-        default:
-          throw new Error(`[S2Date] Unknown unit: ${unit}`);
-      }
-      const result = new S2Day(new Date(newDate));
-      if (!this._isValid) result._setValid(false);
-      return result;
-    }
+  /**
+   * [내부용] 단위의 시작(00시 00분 …) 또는 끝(23시 59분 …) 시각의 새 객체를 만든다.
+   *
+   * @param {string} unit - 단위 (복수형 허용)
+   * @param {number|null} offset - 달력 기준 오프셋(분). null 이면 로컬 타임존
+   * @param {boolean} end - 끝이면 true, 시작이면 false
+   * @returns {S2Date}
+   * @private
+   */
+  _edgeOf(unit, offset, end) {
+    // 오프셋이 있으면 그만큼 옮긴 뒤 UTC 필드로 계산하고 되돌린다
+    const utc = offset === null ? '' : 'UTC';
+    const shiftMs = offset === null ? 0 : offset * 60000;
+    const date = new Date(this._date.getTime() + shiftMs);
+    const lastTime = end ? [23, 59, 59, 999] : [0, 0, 0, 0];
 
-    // UTC/고정 오프셋 기준으로 경계 올림(끝 시각)
-    const shifted = new Date(this._date.getTime() + off * 60000);
     switch (typeof unit === 'string' ? unit.toLowerCase() : unit) {
       case 'year':
       case 'years':
-        shifted.setUTCMonth(11, 31);
-        shifted.setUTCHours(23, 59, 59, 999);
+        date[`set${utc}Month`](end ? 11 : 0, end ? 31 : 1);
+        date[`set${utc}Hours`](...lastTime);
         break;
       case 'month':
       case 'months':
-        shifted.setUTCMonth(shifted.getUTCMonth() + 1, 0);
-        shifted.setUTCHours(23, 59, 59, 999);
+        if (end) date[`set${utc}Month`](date[`get${utc}Month`]() + 1, 0);
+        else date[`set${utc}Date`](1);
+        date[`set${utc}Hours`](...lastTime);
         break;
       case 'day':
       case 'days':
-        shifted.setUTCHours(23, 59, 59, 999);
+        date[`set${utc}Hours`](...lastTime);
         break;
       case 'hour':
       case 'hours':
-        shifted.setUTCMinutes(59, 59, 999);
+        date[`set${utc}Minutes`](...lastTime.slice(1));
         break;
       case 'minute':
       case 'minutes':
-        shifted.setUTCSeconds(59, 999);
+        date[`set${utc}Seconds`](...lastTime.slice(2));
         break;
       case 'second':
       case 'seconds':
-        shifted.setUTCMilliseconds(999);
+        date[`set${utc}Milliseconds`](...lastTime.slice(3));
         break;
       default:
         throw new Error(`[S2Date] Unknown unit: ${unit}`);
     }
-    const resultUtcMs = shifted.getTime() - off * 60000;
-    const result = new S2Day(new Date(resultUtcMs));
+
+    const result = new S2Day(new Date(date.getTime() - shiftMs));
     if (!this._isValid) result._setValid(false);
     return result;
   }
@@ -1208,6 +1019,19 @@ function _addMonthsClamped(date, months) {
   date.setMonth(date.getMonth() + months);
   const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   date.setDate(Math.min(day, lastDay));
+}
+
+/**
+ * 타임존 옵션을 고정 오프셋(분)으로 바꾼다.
+ * @private
+ * @param {{ tz?: 'local' | 'utc' | 'offset', offsetMinutes?: number }} [options]
+ * @returns {number|null} utc 는 0, offset 은 offsetMinutes(없으면 0), 그 밖에는 null(로컬 타임존)
+ */
+function _fixedOffset(options) {
+  const mode = options && typeof options.tz === 'string' ? options.tz.toLowerCase() : 'local';
+  if (mode === 'utc') return 0;
+  if (mode !== 'offset') return null;
+  return typeof options.offsetMinutes === 'number' ? options.offsetMinutes : 0;
 }
 
 function _escapeRegex(s) {
