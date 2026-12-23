@@ -20,7 +20,6 @@
  */
 package io.github.devers2.s2kit.support;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.URI;
@@ -40,6 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -51,6 +51,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import io.github.devers2.s2util.core.S2ThreadUtil;
 import io.github.devers2.s2util.json.S2JsonUtil;
 import io.github.devers2.s2util.log.S2LogManager;
 import io.github.devers2.s2util.log.S2Logger;
@@ -114,10 +115,17 @@ public final class S2RestApiUtil {
 
     /** 처음 호출할 때 만든다 — {@link #encode} 만 쓰는 곳에서 HTTP 클라이언트 스레드를 띄우지 않게 */
     private static final class ClientHolder {
-        private static final HttpClient CLIENT = HttpClient.newBuilder()
-                .connectTimeout(DEFAULT_TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build();
+        private static final HttpClient CLIENT = create();
+
+        private static HttpClient create() {
+            var builder = HttpClient.newBuilder().connectTimeout(DEFAULT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
+            if (S2ThreadUtil.isVirtualSupported()) {
+                // 동시 호출이 많을 때 처리량이 늘어난다. 공용 실행기는 쓰지 않는다 — shutdownCommonExecutor() 로 닫히면 뒤의 호출이 모두 실패하고,
+                // 동시 실행 상한을 정한 앱에서는 응답을 기다리는 작업이 자리를 다 차지해 서로 막힐 수 있다
+                builder.executor(S2ThreadUtil.newExecutor(0));
+            }
+            return builder.build();
+        }
     }
 
     /**
@@ -507,8 +515,8 @@ public final class S2RestApiUtil {
             var limit = maxResponseBytes;
             var started = System.nanoTime();
             // HttpRequest.timeout 은 JDK 에 따라 응답 헤더까지만 재므로, 본문까지 걸리도록 직접 기다린다
-            var future = ClientHolder.CLIENT.sendAsync(request, info -> new LimitedBody(limit));
-            HttpResponse<byte[]> response;
+            var future = ClientHolder.CLIENT.sendAsync(request, info -> new LimitedBody(limit, info.headers().firstValueAsLong("Content-Length").orElse(0)));
+            HttpResponse<LimitedBody> response;
             try {
                 response = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
@@ -528,7 +536,7 @@ public final class S2RestApiUtil {
                 logger.debug("REST call: {} {} -> {} ({} ms)", method, host, response.statusCode(),
                         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             }
-            return new Response(response.statusCode(), response.headers(), response.body());
+            return new Response(response.statusCode(), response.headers(), response.body().take());
         }
 
         private HttpRequest build() throws IOException {
@@ -721,20 +729,27 @@ public final class S2RestApiUtil {
         }
     }
 
-    /** 본문을 메모리에 모으다가 정한 크기를 넘으면 받기를 멈춘다 */
-    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+    /**
+     * 본문을 메모리에 모으다가 정한 크기를 넘으면 받기를 멈춘다. 재사용하려고 열어 둔 연결이 이 객체와 결과를 붙들고 있으므로,
+     * 결과로 본문 대신 이 객체를 넘기고 본문은 {@link #take} 로 꺼내며 비운다.
+     */
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<LimitedBody> {
 
         private final int limit;
-        private final ByteArrayOutputStream received = new ByteArrayOutputStream();
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private final int expected;
+        /** 첫 조각이 올 때 만든다 — HEAD 응답은 Content-Length 만 있고 본문이 없다 */
+        private byte[] received = new byte[0];
+        private int size;
+        private final CompletableFuture<LimitedBody> result = new CompletableFuture<>();
         private Flow.Subscription subscription;
 
-        private LimitedBody(int limit) {
+        private LimitedBody(int limit, long contentLength) {
             this.limit = limit;
+            this.expected = (int) Math.max(0, Math.min(limit, contentLength));
         }
 
         @Override
-        public CompletionStage<byte[]> getBody() {
+        public CompletionStage<LimitedBody> getBody() {
             return result;
         }
 
@@ -750,25 +765,39 @@ public final class S2RestApiUtil {
                 if (result.isDone()) {
                     return;
                 }
-                if (buffer.remaining() > limit - received.size()) {
+                var length = buffer.remaining();
+                if (length > limit - size) {
                     subscription.cancel();
+                    received = null;
                     result.completeExceptionally(new IOException("Response body exceeds the limit of " + limit + " bytes"));
                     return;
                 }
-                var bytes = new byte[buffer.remaining()];
-                buffer.get(bytes);
-                received.write(bytes, 0, bytes.length);
+                if (length > received.length - size) {
+                    // 길이를 알면 한 번에 그만큼, 모르면 두 배씩 늘린다
+                    var doubled = (int) Math.min(limit, received.length * 2L);
+                    received = Arrays.copyOf(received, Math.max(size + length, Math.max(expected, doubled)));
+                }
+                buffer.get(received, size, length);
+                size += length;
             }
         }
 
         @Override
         public void onError(Throwable throwable) {
+            received = null;
             result.completeExceptionally(throwable);
         }
 
         @Override
         public void onComplete() {
-            result.complete(received.toByteArray());
+            result.complete(this);
+        }
+
+        /** 받은 본문을 꺼내고 비운다(한 번만 부른다) */
+        private byte[] take() {
+            var body = received;
+            received = null;
+            return body.length == size ? body : Arrays.copyOf(body, size);
         }
     }
 }

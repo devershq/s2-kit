@@ -11,10 +11,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
@@ -24,6 +27,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpServer;
+
+import io.github.devers2.s2util.core.S2ThreadUtil;
 
 /**
  * Methods, bodies, statuses, limits and what must not leak into messages.
@@ -36,6 +41,12 @@ import com.sun.net.httpserver.HttpServer;
 class S2RestApiUtilTest {
 
     private static final String JSON = "{\"msg\":\"say \\u0022hi\\u0022\"}";
+
+    private static final byte[] LARGE = new byte[3_000_001];
+
+    static {
+        new Random(1).nextBytes(LARGE);
+    }
 
     private HttpServer server;
     private final CountDownLatch release = new CountDownLatch(1);
@@ -59,7 +70,14 @@ class S2RestApiUtilTest {
                 exchange.getResponseHeaders().add("Content-Type", "text/plain; charset=\"EUC-KR\"");
                 response = "한글".getBytes(Charset.forName("EUC-KR"));
             }
-            if (path.endsWith("/moved")) {
+            if (path.endsWith("/large") || path.endsWith("/chunked")) {
+                response = LARGE;
+            }
+            if (path.endsWith("/chunked")) {
+                // 길이 0 = 길이를 알리지 않고 나눠 보낸다
+                exchange.sendResponseHeaders(200, 0);
+                exchange.getResponseBody().write(response);
+            } else if (path.endsWith("/moved")) {
                 exchange.getResponseHeaders().add("Location", "/api/target");
                 exchange.sendResponseHeaders(302, -1);
             } else if (path.endsWith("/empty")) {
@@ -200,6 +218,32 @@ class S2RestApiUtilTest {
         assertEquals(JSON, S2RestApiUtil.get(url()).maxResponseBytes(length).send().text());
         var error = assertThrows(IOException.class, () -> S2RestApiUtil.get(url()).maxResponseBytes(length - 1).send());
         assertTrue(error.getMessage().contains("exceeds the limit"), error.getMessage());
+    }
+
+    /** 길이를 알려 준 응답과 나눠 온(chunked) 응답 모두 온전히 받고 크기도 제한한다 */
+    @Test
+    void largeBodiesArriveWhole() throws IOException {
+        for (var path : List.of("/large", "/chunked")) {
+            assertArrayEquals(LARGE, S2RestApiUtil.get(url() + path).send().bytes(), path);
+            assertArrayEquals(LARGE, S2RestApiUtil.get(url() + path).maxResponseBytes(LARGE.length).send().bytes(), path);
+            assertThrows(IOException.class, () -> S2RestApiUtil.get(url() + path).maxResponseBytes(LARGE.length - 1).send(), path);
+        }
+    }
+
+    /** 공용 실행기의 작업이 부르다가 막히지 않고, 공용 실행기를 닫은 뒤에도 부를 수 있다 */
+    @Test
+    void callsWorkFromTheCommonExecutorAndAfterItIsShutDown() {
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            var calls = new ArrayList<Future<Integer>>();
+            for (int i = 0; i < 300; i++) {
+                calls.add(S2ThreadUtil.getCommonExecutor().submit(() -> S2RestApiUtil.get(url()).send().status()));
+            }
+            for (var call : calls) {
+                assertEquals(200, call.get());
+            }
+            S2ThreadUtil.shutdownCommonExecutor();
+            assertEquals(200, S2RestApiUtil.get(url()).send().status());
+        });
     }
 
     /** 헤더를 받은 뒤 본문이 멈춰도 시간 제한이 걸린다 */
