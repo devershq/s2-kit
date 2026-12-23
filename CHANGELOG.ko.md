@@ -68,6 +68,15 @@
 - `S2SftpFileManagerImpl.readFile`: 없는 파일은 오류 로그 없이 `s2kit.file.notFound`("…을(를) 찾을 수 없습니다")로 알린다 — S3 구현과 같음.
   전에는 "내려받지 못했습니다"(`s2kit.file.downloadFailed`)로 감싸고 스택과 함께 ERROR 로그를 남겨, 없을 때 다른 파일로 대체하는 호출마다 로그가 쌓였다.
 
+### 수정
+
+- `S2FileUtil.move(…, overwrite=false)` 가 리눅스에서 기존 파일을 덮어쓰던 문제 — 이제 `FileAlreadyExistsException`.
+- `S2FileUtil.copy`·`move`: 디렉토리를 자기 하위로 복사하면 끝없이 폴더를 만들던 문제(이제 예외), 파일이 같은 이름의 빈 디렉토리를 지우고 대신하던 문제(이제 `FileAlreadyExistsException`).
+- `S2FileManagerImpl` 덮어쓰기: 저장 도중 실패하면 기존 파일이 일부만 쓰인 파일로 바뀌던 문제 — 임시 파일에 다 쓴 뒤 바꾼다.
+- `S2UploadQueue`: 전송 중 `Error`(선택 라이브러리 누락 등)가 나면 future 가 끝나지 않고 대기 자리를 돌려주지 않던 문제.
+- `S2ServletUtil.getClientIp(request, trustedProxies)`: `X-Forwarded-For` 가 여러 줄이면 첫 줄만 읽어 클라이언트가 IP 를 속일 수 있던 문제.
+- `S2Date.diff(…, 'month', true)`: 소수 개월이 한 달까지 어긋나고 부호가 바뀌던 문제(1/15 → 2/10 이 -0.18, 이제 0.84).
+
 ### 제거
 
 - `S2Util.subscribeServiceWorker`·`S2Util.receiveServiceWorkerEvents`(한 프로젝트의 고정 주소, 하루 한 번 재구독, 서비스 워커 메시지를 토스트로 —

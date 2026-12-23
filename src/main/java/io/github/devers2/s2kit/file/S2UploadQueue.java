@@ -346,6 +346,15 @@ public final class S2UploadQueue implements AutoCloseable {
             } catch (RejectedExecutionException rejected) {
                 finish(job, null, e);
             }
+        } catch (Error e) {
+            // 라이브러리 누락(NoClassDefFoundError)·메모리 부족 등: 재시도하지 않되, future 와 자리가 남지 않게 반드시 끝낸다
+            try {
+                logger.error("Upload failed ({} attempt(s)): {}/{}", job.attempt, job.savePath, job.saveName, e);
+                discardPartial(job);
+            } finally {
+                finish(job, null, e);
+            }
+            throw e;
         }
     }
 

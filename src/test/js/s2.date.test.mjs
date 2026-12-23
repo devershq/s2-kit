@@ -38,6 +38,32 @@ test('month and year differences follow the clamped months', () => {
   assert.equal(S2Date('2025-01-02').diff(S2Date('2025-01-01'), 'day'), 1);
 });
 
+test('fractional month difference is measured between the neighbouring month anchors', () => {
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+  for (const options of [undefined, { tz: 'utc' }, { tz: 'offset', offsetMinutes: 540 }]) {
+    const diff = (a, b) => S2Date(a, 'YYYY-MM-DD').diff(S2Date(b, 'YYYY-MM-DD'), 'month', true, options);
+    near(diff('2025-02-10', '2025-01-15'), 1 - 5 / 31); // 1/15 ~ 2/15 는 31일
+    near(diff('2025-01-15', '2025-02-10'), -(1 - 5 / 31));
+    near(diff('2025-03-10', '2025-01-15'), 2 - 5 / 28);
+    near(diff('2025-02-20', '2025-01-15'), 1 + 5 / 28);
+    near(diff('2025-02-15', '2025-01-15'), 1);
+    near(diff('2025-01-20', '2025-01-15'), 5 / 31);
+    near(diff('2025-01-15', '2025-01-15'), 0);
+  }
+  near(S2Date('2025-03-30').diff('2025-01-31', 'month', true), 2 - 1 / 31); // 월말 보정: 2/28 ~ 3/31
+});
+
+test('the fraction never changes the whole month difference', () => {
+  const start = S2Date('2024-01-31');
+  for (let i = -800; i <= 800; i++) {
+    const day = start.add(i, 'day');
+    const whole = day.diff(start, 'month');
+    const float = day.diff(start, 'month', true);
+    assert.equal(Math.trunc(float) + 0, whole + 0, ymd(day));
+    assert.ok(i === 0 ? float === 0 : Math.sign(float) === Math.sign(i), `${ymd(day)}: ${float}`);
+  }
+});
+
 test('a missing day or month is 1, not today', () => {
   assert.equal(ymd(S2Date('202502', 'YYYYMM')), '2025-02-01');
   assert.ok(S2Date('202502', 'YYYYMM').isValid());

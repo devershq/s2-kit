@@ -34,6 +34,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.CopyOption;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -317,13 +318,14 @@ public class S2FileUtil {
      *          <dl>
      *          <dd>- source가 단일 파일이면 해당 파일을 target 위치로 복사</dd>
      *          <dd>- source가 디렉토리면 하위 모든 파일과 디렉토리를 재귀적으로 target 위치로 복사</dd>
-     *          <dd>- overwrite가 true면 target에 동일 이름의 파일/디렉토리가 존재할 경우 덮어씀</dd>
+     *          <dd>- overwrite가 true면 target에 동일 이름의 파일이 존재할 경우 덮어씀 (파일로 기존 디렉토리를 바꾸지는 않음 — 예외)</dd>
      *          <dd>- 복사 시 파일의 속성(메타데이터)도 함께 복사</dd>
+     *          <dd>- target이 source 디렉토리의 하위이면 아무것도 만들지 않고 예외 발생</dd>
      *          </dl>
      * @apiNote source.html 파일을 target.html 파일로 sample 디렉토리에 복사(중복 파일 존재 시 덮어쓰기)
      *
      *          <pre>{@code
-     * S2FileUtil.copy(Paths.get("c:/source.html"), Paths.get("c:/sample"), true);
+     * S2FileUtil.copy(Paths.get("c:/source.html"), Paths.get("c:/sample/target.html"), true);
      * }</pre>
      *
      * @see java.nio.file.Files#copy(Path, Path, CopyOption...)
@@ -334,6 +336,7 @@ public class S2FileUtil {
                 || (Files.exists(target) && Files.isSameFile(source, target))) {
             return;
         }
+        requireOutside(source, target);
 
         var parent = target.getParent();
         if (parent != null && Files.notExists(parent)) {
@@ -348,6 +351,7 @@ public class S2FileUtil {
 
         if (Files.isRegularFile(source)) {
             // 단일 파일 복사
+            requireNotDirectory(target);
             Files.copy(source, target, options);
         } else {
             // 디렉토리 복사 (재귀적)
@@ -367,7 +371,9 @@ public class S2FileUtil {
 
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    Files.copy(file, target.resolve(source.relativize(file)), options);
+                    var targetFile = target.resolve(source.relativize(file));
+                    requireNotDirectory(targetFile);
+                    Files.copy(file, targetFile, options);
                     return FileVisitResult.CONTINUE;
                 }
             });
@@ -385,14 +391,15 @@ public class S2FileUtil {
      *          <dl>
      *          <dd>- source가 단일 파일이면 해당 파일을 target 위치로 이동</dd>
      *          <dd>- source가 디렉토리면 하위 모든 파일과 디렉토리를 target 위치로 이동</dd>
-     *          <dd>- overwrite가 true면 target에 동일 이름의 파일/디렉토리가 존재할 경우 덮어씀</dd>
+     *          <dd>- overwrite가 true면 target에 동일 이름의 파일이 존재할 경우 덮어씀 (파일로 기존 디렉토리를 바꾸지는 않음 — 예외)</dd>
      *          <dd>- 파일 시스템 간 이동이거나 디렉토리 이동이 실패할 경우 복사 후 원본 삭제 방식으로 동작</dd>
-     *          <dd>- 단일 파일 이동 시 원자적 이동(ATOMIC_MOVE)을 우선 시도</dd>
+     *          <dd>- 단일 파일을 덮어쓰며 이동할 때는 원자적 이동(ATOMIC_MOVE)을 우선 시도</dd>
+     *          <dd>- target이 source 디렉토리의 하위이면 아무것도 만들지 않고 예외 발생</dd>
      *          </dl>
      * @apiNote source.html 파일을 target.html 파일로 sample 디렉토리에 이동(중복 파일 존재 시 덮어쓰기)
      *
      *          <pre>{@code
-     * S2FileUtil.move(Paths.get("c:/source.html"), Paths.get("c:/sample"), true);
+     * S2FileUtil.move(Paths.get("c:/source.html"), Paths.get("c:/sample/target.html"), true);
      * }</pre>
      *
      * @see java.nio.file.Files#move(Path, Path, CopyOption...)
@@ -403,6 +410,7 @@ public class S2FileUtil {
                 || (Files.exists(target) && Files.isSameFile(source, target))) {
             return;
         }
+        requireOutside(source, target);
 
         var parent = target.getParent();
         if (parent != null && Files.notExists(parent)) {
@@ -416,12 +424,15 @@ public class S2FileUtil {
 
         if (Files.isRegularFile(source)) {
             // 단일 파일 이동
+            requireNotDirectory(target);
+            if (!overwrite) {
+                // ATOMIC_MOVE 는 다른 옵션을 무시해 리눅스에서 기존 파일을 덮어쓰므로, 덮어쓰지 않을 때는 쓰지 않는다
+                Files.move(source, target);
+                return;
+            }
             try {
                 // 원자적 이동 시도 (성능 최적화, move 전용)
-                var options2 = overwrite
-                        ? new CopyOption[] { StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING }
-                        : new CopyOption[] { StandardCopyOption.ATOMIC_MOVE };
-                Files.move(source, target, options2);
+                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException e) {
                 // 원자적 이동이 지원되지 않는 경우 일반 이동
                 Files.move(source, target, options);
@@ -438,6 +449,31 @@ public class S2FileUtil {
                 // 원본 삭제 (모든 파일과 디렉토리 삭제)
                 delete(source);
             }
+        }
+    }
+
+    /** 디렉토리를 자기 하위로 복사·이동하지 못하게 한다 (새로 만든 폴더를 다시 복사해 끝나지 않음). 링크를 따라간 실제 경로로 비교한다. */
+    private static void requireOutside(Path source, Path target) throws IOException {
+        // 디렉토리를 가리키는 링크는 링크 하나만 옮기므로 막지 않는다
+        if (!Files.isDirectory(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        var absolute = target.toAbsolutePath().normalize();
+        var existing = absolute;
+        while (existing != null && Files.notExists(existing)) {
+            existing = existing.getParent();
+        }
+        var real = existing == null ? absolute : existing.toRealPath().resolve(existing.relativize(absolute));
+        if (real.startsWith(source.toRealPath())) {
+            throw new FileSystemException(source.toString(), target.toString(),
+                    "Cannot copy or move a directory into itself");
+        }
+    }
+
+    /** 파일이 기존 디렉토리를 대신하지 못하게 한다 (REPLACE_EXISTING 은 빈 디렉토리도 지움). */
+    private static void requireNotDirectory(Path target) throws FileAlreadyExistsException {
+        if (Files.isDirectory(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAlreadyExistsException(target.toString(), null, "The target is a directory");
         }
     }
 

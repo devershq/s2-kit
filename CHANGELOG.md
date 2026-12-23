@@ -90,6 +90,15 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
   implementation. It used to wrap it as `s2kit.file.downloadFailed` and log an ERROR with the stack trace, so callers
   that fall back to another file filled the log.
 
+### Fixed
+
+- `S2FileUtil.move(…, overwrite=false)` overwrote an existing file on Linux — it now throws `FileAlreadyExistsException`.
+- `S2FileUtil.copy`/`move`: copying a directory into itself created folders endlessly (now an exception), and a file replaced an empty directory of the same name (now `FileAlreadyExistsException`).
+- `S2FileManagerImpl` overwrite: a failure while saving left the existing file partially written — the data is now written to a temporary file that then replaces the target.
+- `S2UploadQueue`: an `Error` during the transfer (such as a missing optional library) left the future unfinished and its place in the queue taken.
+- `S2ServletUtil.getClientIp(request, trustedProxies)`: with several `X-Forwarded-For` lines only the first was read, so a client could fake its IP address.
+- `S2Date.diff(…, 'month', true)`: the fractional month was off by up to a month and could have the wrong sign (Jan 15 → Feb 10 gave -0.18, now 0.84).
+
 ### Removed
 
 - `S2Util.subscribeServiceWorker` and `S2Util.receiveServiceWorkerEvents` (fixed addresses of one project, daily re-subscribe, toast from

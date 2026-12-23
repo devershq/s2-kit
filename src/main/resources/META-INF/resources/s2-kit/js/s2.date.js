@@ -564,7 +564,7 @@ class S2Day {
    *
    * @example
    * S2Date('2025-10-31').diff('2025-10-30', 'day') // 1
-   * S2Date('2025-10-30 10:00').diff('2025-11-30 11:00', 'month', true) // -0.9997
+   * S2Date('2025-10-30 10:00').diff('2025-11-30 11:00', 'month', true) // -1.0013
    * S2Date('2025-11-30 10:00').diff('2025-10-30 11:00', 'month') // 0
    * S2Date('2026-01-01').diff('2025-01-01', 'month') // 12
    * S2Date('2025-03-01T00:00:00Z').diff('2025-02-28T23:00:00Z', 'month', false, { tz: 'utc' }) // 0
@@ -594,14 +594,15 @@ class S2Day {
       }
     }
 
-    const msPerDay = 86400000;
-
     const getYearMonthByOffset = (ms, offsetMinutes) => {
       const shifted = new Date(ms + offsetMinutes * 60000);
       return { y: shifted.getUTCFullYear(), m: shifted.getUTCMonth(), base: shifted };
     };
-    const daysInMonthByYMOffset = (y, m) => {
-      return new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    // 소수 개월: 앵커(other + whole 개월)에서 남은 시간을 그쪽 이웃 앵커까지의 길이로 나눈다 (dayjs 와 같은 방식)
+    const fractionalMonths = (whole, anchorAt) => {
+      const anchor = anchorAt(whole);
+      const neighbour = anchorAt(thisMs < anchor ? whole - 1 : whole + 1);
+      return whole + (thisMs - anchor) / Math.abs(neighbour - anchor);
     };
     // add() 와 같이 월말을 넘기면 그 달의 마지막 날로 맞춘다 (1/31 에서 1개월 뒤는 2/28)
     const clampDay = (y, m, d) => Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
@@ -614,8 +615,9 @@ class S2Day {
       case 'months': {
         if (tzMode === 'local') {
           // 로컬 타임존 기준 기존 로직 유지
-          result = (this.year() - other.year()) * 12 + (this.month() - other.month());
-          const thatDate = other.add(result, 'month');
+          const whole = (this.year() - other.year()) * 12 + (this.month() - other.month());
+          result = whole;
+          const thatDate = other.add(whole, 'month');
 
           if (diffMs > 0) {
             if (this.isBefore(thatDate)) result -= 1;
@@ -624,18 +626,17 @@ class S2Day {
           }
 
           if (float) {
-            const diffRemainMs = thisMs - thatDate.toDate().getTime();
-            const denomDays = thatDate.daysInMonth();
-            result += diffRemainMs / (denomDays * msPerDay);
+            result = fractionalMonths(whole, (months) => other.add(months, 'month').toDate().getTime());
           }
         } else {
           // UTC 또는 고정 오프셋 기준 달력으로 연/월 계산 (local의 setMonth 오버플로우 동작과 동일하게 처리)
           const off = fixedOffset ?? 0;
           const a = getYearMonthByOffset(thisMs, off);
           const b = getYearMonthByOffset(otherMs, off);
-          result = (a.y - b.y) * 12 + (a.m - b.m);
+          const whole = (a.y - b.y) * 12 + (a.m - b.m);
+          result = whole;
 
-          // other(+off)를 기준으로 months를 더할 때, clamp 없이 Date.UTC의 오버플로우 규칙을 그대로 사용한다
+          // other(+off)를 기준으로 months를 더한다 (월말은 clampDay 로 보정)
           const bShift = new Date(otherMs + off * 60000);
           const y0 = bShift.getUTCFullYear();
           const m0 = bShift.getUTCMonth();
@@ -645,8 +646,9 @@ class S2Day {
           const ss0 = bShift.getUTCSeconds();
           const ms0 = bShift.getUTCMilliseconds();
 
-          const d1 = clampDay(y0, m0 + result, d0);
-          const anchorMs = buildMsFromYMDHMSOffset(y0, m0 + result, d1, hh0, mm0, ss0, ms0, off);
+          const anchorAt = (months) =>
+            buildMsFromYMDHMSOffset(y0, m0 + months, clampDay(y0, m0 + months, d0), hh0, mm0, ss0, ms0, off);
+          const anchorMs = anchorAt(whole);
 
           if (diffMs > 0) {
             if (thisMs < anchorMs) result -= 1;
@@ -655,13 +657,7 @@ class S2Day {
           }
 
           if (float) {
-            // 앵커 시점을 기준으로 해당 월 길이를 계산하여 분모로 사용
-            const anchorDateShifted = new Date(anchorMs + off * 60000);
-            const denomY = anchorDateShifted.getUTCFullYear();
-            const denomM = anchorDateShifted.getUTCMonth();
-            const denomDays = daysInMonthByYMOffset(denomY, denomM);
-            const diffRemainMs = thisMs - anchorMs;
-            result += diffRemainMs / (denomDays * msPerDay);
+            result = fractionalMonths(whole, anchorAt);
           }
         }
         break;

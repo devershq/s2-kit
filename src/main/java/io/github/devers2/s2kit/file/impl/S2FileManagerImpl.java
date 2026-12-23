@@ -25,8 +25,8 @@ import java.io.InputStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.Paths;
+import java.util.UUID;
 
 import io.github.devers2.s2kit.S2KitMessages;
 import io.github.devers2.s2util.exception.S2RuntimeException;
@@ -57,7 +57,7 @@ public class S2FileManagerImpl implements FileManager {
 
     /**
      * 파일을 지정된 저장 경로에 작성합니다. 덮어쓰지 않을 때는 파일 생성과 존재 확인이 한 번에 이뤄지므로(CREATE_NEW) 동시에 같은 이름으로
-     * 저장해도 하나만 성공합니다.
+     * 저장해도 하나만 성공합니다. 덮어쓸 때는 같은 폴더의 숨김 임시 파일에 다 쓴 뒤 바꾸므로, 중간에 실패해도 기존 파일이 그대로 남습니다.
      *
      * @param fileData  저장할 파일 데이터 (InputStream, 이 메서드가 닫음)
      * @param savePath  저장 경로
@@ -75,7 +75,7 @@ public class S2FileManagerImpl implements FileManager {
         try (var in = fileData) {
             Files.createDirectories(target.getParent());
             if (overwrite) {
-                return Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+                return replace(in, target);
             }
             try {
                 // Files.copy without REPLACE_EXISTING creates the file with CREATE_NEW (atomic) | REPLACE_EXISTING 없이는 CREATE_NEW 로 생성 (원자적)
@@ -91,6 +91,18 @@ public class S2FileManagerImpl implements FileManager {
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot save the file: " + target + " (" + e.getMessage() + ")", e,
                     S2KitMessages.key("s2kit.file.saveFailed", target.getFileName()));
+        }
+    }
+
+    /** 임시 파일에 다 쓴 뒤 대상을 바꾼다. createTempFile 은 권한을 소유자 전용(0600)으로 만들므로 쓰지 않는다. */
+    private static long replace(InputStream in, Path target) throws IOException {
+        var temp = target.resolveSibling("." + UUID.randomUUID() + ".s2part");
+        try {
+            var size = Files.copy(in, temp);
+            S2FileUtil.move(temp, target, true);
+            return size;
+        } finally {
+            Files.deleteIfExists(temp); // 옮긴 뒤에는 없으므로 실패했을 때만 지워진다
         }
     }
 

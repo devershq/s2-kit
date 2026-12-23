@@ -94,4 +94,22 @@ class LocalFileManagerTest {
         assertEquals("connection lost", e.getCause().getMessage());
         assertFalse(Files.exists(dir.resolve("partial.txt")));
     }
+
+    @Test
+    void failedOverwriteKeepsTheOldFile() throws IOException {
+        var files = new S2FileManagerImpl();
+        Files.writeString(dir.resolve("keep.txt"), "original");
+        var broken = new java.io.SequenceInputStream(new ByteArrayInputStream("ab".getBytes(StandardCharsets.UTF_8)),
+                new InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        throw new IOException("connection lost");
+                    }
+                });
+        assertThrows(S2RuntimeException.class, () -> files.writeFile(broken, dir.toString(), "keep.txt", true));
+        assertEquals("original", Files.readString(dir.resolve("keep.txt")));
+        try (var left = Files.list(dir)) {
+            assertEquals(1, left.count(), "no temporary file is left");
+        }
+    }
 }

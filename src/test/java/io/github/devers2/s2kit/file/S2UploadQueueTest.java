@@ -248,4 +248,25 @@ class S2UploadQueueTest {
         assertEquals("abc", Files.readString(dir.resolve("o/s.bin")));
         assertFalse(Files.exists(source), "deleted when finished");
     }
+
+    /** An Error (such as a missing optional library) also ends the upload | Error(선택 라이브러리 누락 등)여도 업로드가 끝난다 */
+    @Test
+    void anErrorEndsTheUploadWithoutRetrying() throws Exception {
+        var manager = new TestManager() {
+            @Override
+            public long writeFile(InputStream fileData, String savePath, String saveName, boolean overwrite) {
+                calls.incrementAndGet();
+                throw new NoClassDefFoundError("missing/Library");
+            }
+        };
+        try (var queue = queue(manager).build()) {
+            var upload = queue.submit(new java.io.ByteArrayInputStream(new byte[3]), dir.resolve("e").toString(), "e.bin");
+            var e = assertThrows(java.util.concurrent.ExecutionException.class, () -> upload.get(10, TimeUnit.SECONDS));
+            assertInstanceOf(NoClassDefFoundError.class, e.getCause());
+            assertEquals(0, queue.getQueuedCount());
+            assertEquals(1, manager.calls.get(), "not retried");
+            assertEquals(1, manager.discarded.get());
+            assertEquals(0, tempFiles());
+        }
+    }
 }

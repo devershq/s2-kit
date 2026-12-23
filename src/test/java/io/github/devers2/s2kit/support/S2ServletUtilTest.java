@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,13 +30,23 @@ class S2ServletUtilTest {
         return (HttpServletRequest) Proxy.newProxyInstance(S2ServletUtilTest.class.getClassLoader(),
                 new Class<?>[] { HttpServletRequest.class }, (proxy, method, args) -> switch (method.getName()) {
                     case "getRemoteAddr" -> remoteAddr;
-                    case "getHeader" -> headers.get((String) args[0]);
+                    case "getHeader" -> firstLine(headers.get((String) args[0]));
+                    case "getHeaders" -> Collections.enumeration(lines(headers.get((String) args[0])));
                     case "getServerName" -> "app.example.com";
                     case "getServerPort" -> 443;
                     case "getScheme" -> "https";
                     case "getContextPath" -> "/ctx";
                     default -> throw new UnsupportedOperationException(method.getName());
                 });
+    }
+
+    /** Header lines of the stub, separated by a line feed | 스텁의 헤더 줄 (줄바꿈으로 구분) */
+    private static List<String> lines(String value) {
+        return value == null ? List.of() : List.of(value.split("\n"));
+    }
+
+    private static String firstLine(String value) {
+        return value == null ? null : lines(value).get(0);
     }
 
     @Test
@@ -48,6 +59,17 @@ class S2ServletUtilTest {
         var proxied = request("10.0.0.5", Map.of("X-Forwarded-For", "6.6.6.6, 198.51.100.7, 10.0.0.6"));
         assertEquals("198.51.100.7", S2ServletUtil.getClientIp(proxied, Set.of("10.0.0.5", "10.0.0.6")));
         assertEquals("10.0.0.5", S2ServletUtil.getClientIp(proxied));
+    }
+
+    /** A proxy may append its own header line, leaving the client's line first | 프록시가 헤더 줄을 따로 덧붙이면 클라이언트가 보낸 줄이 앞에 남는다 */
+    @Test
+    void clientIpReadsEveryForwardedForLine() {
+        var proxies = Set.of("10.0.0.5", "10.0.0.6");
+        assertEquals("198.51.100.7", S2ServletUtil.getClientIp(
+                request("10.0.0.5", Map.of("X-Forwarded-For", "6.6.6.6\n198.51.100.7")), proxies));
+        assertEquals("198.51.100.7", S2ServletUtil.getClientIp(
+                request("10.0.0.5", Map.of("X-Forwarded-For", "6.6.6.6, 7.7.7.7\n198.51.100.7\n10.0.0.6")), proxies));
+        assertEquals("10.0.0.5", S2ServletUtil.getClientIp(request("10.0.0.5", Map.of()), proxies));
     }
 
     @Test

@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
@@ -50,6 +52,53 @@ class S2SupportFixesTest {
         Files.writeString(tree.resolve("f.txt"), "y");
         S2FileUtil.copy(dir.resolve("tree"), dir.resolve("tree2"), false);
         assertEquals("y", Files.readString(dir.resolve("tree2/inner/f.txt")));
+    }
+
+    // ATOMIC_MOVE 는 리눅스에서 기존 파일을 덮어쓰므로 overwrite=false 인데도 대상이 바뀌었다.
+    @Test
+    void moveKeepsTheExistingFileUnlessAsked() throws IOException {
+        var source = Files.writeString(dir.resolve("new.txt"), "new");
+        var target = Files.writeString(dir.resolve("old.txt"), "old");
+        assertThrows(FileAlreadyExistsException.class, () -> S2FileUtil.move(source, target, false));
+        assertEquals("old", Files.readString(target));
+        assertEquals("new", Files.readString(source));
+
+        S2FileUtil.move(source, target, true);
+        assertEquals("new", Files.readString(target));
+        assertTrue(Files.notExists(source));
+    }
+
+    // 복사하면서 만든 폴더를 다시 복사해 경로 길이 한도까지 끝없이 만들었다.
+    @Test
+    void aDirectoryIsNotCopiedOrMovedIntoItself() throws IOException {
+        var tree = Files.createDirectories(dir.resolve("self"));
+        Files.writeString(tree.resolve("f.txt"), "y");
+        assertThrows(FileSystemException.class, () -> S2FileUtil.copy(tree, tree.resolve("a/b"), false));
+        assertThrows(FileSystemException.class, () -> S2FileUtil.copy(tree, dir.resolve("self/../self/a"), true));
+        assertThrows(FileSystemException.class, () -> S2FileUtil.move(tree, tree.resolve("a/b"), false));
+        try (var files = Files.list(tree)) {
+            assertEquals(List.of(tree.resolve("f.txt")), files.toList(), "nothing is created or removed");
+        }
+
+        // 이름만 비슷한 옆 폴더는 하위 폴더가 아니다
+        S2FileUtil.copy(tree, dir.resolve("self2"), false);
+        assertEquals("y", Files.readString(dir.resolve("self2/f.txt")));
+
+        // 폴더를 가리키는 링크는 그 폴더 안으로 옮겨도 링크만 옮겨진다
+        var link = Files.createSymbolicLink(dir.resolve("link"), tree.toAbsolutePath());
+        S2FileUtil.move(link, tree.resolve("link"), false);
+        assertTrue(Files.isSymbolicLink(tree.resolve("link")));
+    }
+
+    // REPLACE_EXISTING 은 빈 폴더도 지우므로 폴더가 같은 이름의 파일로 바뀌었다.
+    @Test
+    void aFileDoesNotReplaceADirectory() throws IOException {
+        var source = Files.writeString(dir.resolve("file.txt"), "x");
+        var empty = Files.createDirectories(dir.resolve("empty"));
+        assertThrows(FileAlreadyExistsException.class, () -> S2FileUtil.copy(source, empty, true));
+        assertThrows(FileAlreadyExistsException.class, () -> S2FileUtil.move(source, empty, true));
+        assertTrue(Files.isDirectory(empty));
+        assertEquals("x", Files.readString(source));
     }
 
     enum Grade {

@@ -136,7 +136,8 @@ public class S2ServletUtil {
      * 신뢰하는 프록시를 거친 요청의 실제 클라이언트 IP 를 가져온다.
      * <p>
      * 직접 연결한 주소({@code getRemoteAddr()})가 신뢰하는 프록시일 때만 {@code X-Forwarded-For}를 오른쪽(가장 가까운 프록시)부터 읽어,
-     * 신뢰하는 프록시가 아닌 첫 주소를 돌려준다. 클라이언트가 헤더 앞쪽에 넣은 가짜 주소는 쓰이지 않는다.
+     * 신뢰하는 프록시가 아닌 첫 주소를 돌려준다. 클라이언트가 헤더 앞쪽에 넣은 가짜 주소는 쓰이지 않는다. 헤더가 여러 줄이면(프록시가 줄을 따로
+     * 덧붙이는 경우) 순서대로 이어 하나로 읽는다.
      * </p>
      *
      * @param request        HttpServletRequest
@@ -148,11 +149,12 @@ public class S2ServletUtil {
         if (trustedProxies == null || !trustedProxies.contains(remoteAddr)) {
             return remoteAddr;
         }
-        var forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor == null || forwardedFor.isBlank()) {
+        // getHeader 는 첫 줄만 주므로, 프록시가 새 줄로 덧붙이면 클라이언트가 보낸 가짜 줄을 읽게 된다
+        var forwardedFor = request.getHeaders("X-Forwarded-For");
+        if (forwardedFor == null) {
             return remoteAddr;
         }
-        var hops = forwardedFor.split(",");
+        var hops = String.join(",", Collections.list(forwardedFor)).split(",");
         for (int i = hops.length - 1; i >= 0; i--) {
             var hop = hops[i].trim();
             if (!hop.isEmpty() && !trustedProxies.contains(hop)) {
