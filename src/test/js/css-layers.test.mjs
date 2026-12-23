@@ -17,6 +17,8 @@ test('loading covers the page and modals, and alerts and toasts stay above loadi
     layer(util, 'modal'), layer(read('s2.loading.css'), 'loading'), layer(util, 'dialog'), layer(util, 'toast')
   ];
   assert.ok(modal < loading && loading < dialog && dialog < toast, `${modal} < ${loading} < ${dialog} < ${toast}`);
+  // 가려진 확인 창도 Enter 를 받으므로 화면의 웬만한 요소보다 위에 두고, 그 위로 올릴 자리는 조금 남긴다
+  assert.ok(dialog > 999999999 && toast < 2147483647, 'near the browser maximum, with a little room above');
   assert.equal(loading, 7777777, 'lowering it would put consumer elements above the loading overlay');
 });
 

@@ -31,7 +31,8 @@ html {
   box-sizing: inherit;
 }
 
-/* 겹침 순서(z-index) — 모달 3000 < 로딩 7777777(s2.loading.css) < 알림·확인 창 7777800 < 토스트 7777900.
+/* 겹침 순서(z-index) — 모달 3000 < 로딩 7777777(s2.loading.css) < 알림·확인 창 2147483000 < 토스트 2147483100.
+   알림·확인 창은 가려져도 Enter 를 받으므로 브라우저 최대값(2147483647) 가까이 두되, 꼭 필요한 화면이 그 위로 올릴 자리를 남긴다.
    화면에 더 높은 요소가 있거나 순서를 바꾸려면 그 화면의 CSS 에서 변수만 정한다: :root { --s2-z-modal: …; --s2-z-loading: …; --s2-z-dialog: …; --s2-z-toast: …; } */
 
 /* ===================================================================================================
@@ -113,7 +114,7 @@ html {
     0 1rem 2.25rem rgba(15, 23, 42, 0.22),
     0 0.25rem 0.75rem rgba(15, 23, 42, 0.12),
     0 0 0.0625rem rgba(15, 23, 42, 0.18);
-  z-index: var(--s2-z-toast, 7777900); /* toast: 맨 위 — 막지 않는 짧은 안내라 alert/confirm 이 떠 있어도 가리지 않게 (모달 dialog 가 열려 있으면 S2Util._placeToast 가 그 안에 넣음) */
+  z-index: var(--s2-z-toast, 2147483100); /* toast: 맨 위 — 막지 않는 짧은 안내라 alert/confirm 이 떠 있어도 가리지 않게 (모달 dialog 가 열려 있으면 S2Util._placeToast 가 그 안에 넣음) */
   overflow: hidden;
   border-left: 0.3125rem solid #2f6fde;
   animation: toast-bounce-in 0.56s ease-out; /* 내려오며 한 번 튐 — showToast 의 bounce: false 면 아래 --no-bounce */
@@ -301,7 +302,7 @@ html {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: var(--s2-z-dialog, 7777800); /* alert/confirm: 로딩보다 위 (토스트는 그보다 위) */
+  z-index: var(--s2-z-dialog, 2147483000); /* alert/confirm: 로딩보다 위 (토스트는 그보다 위) */
   width: 100%;
   height: 100%;
   background-color: rgba(15, 23, 42, 0.4);

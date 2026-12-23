@@ -30,6 +30,9 @@ import { S2Util } from '../s2.util.js';
 const TOAST_OBSERVERS = new WeakMap();
 /** 토스트에서 포인터·포커스가 벗어난 뒤 다시 기다리는 최소 시간(밀리초) — 남은 시간이 거의 없어도 바로 사라지지 않게 */
 const TOAST_RESUME_MIN_MS = 1500;
+/** 떠 있는 알림·확인 창(연 차례대로, 마지막이 맨 위)과, 그동안 모달 dialog 의 열림·닫힘·지워짐을 지켜보는 MutationObserver(S2Util._placeDialog) */
+const OPEN_DIALOGS = [];
+let dialogObserver = null;
 
 export const dialogPart = {
   /**
@@ -61,6 +64,7 @@ export const dialogPart = {
    * @param {HTMLElement} el - 지울 창(#alert·#confirm)
    */
   _dismissDialog(el) {
+    S2Util._forgetDialog(el);
     if (typeof getComputedStyle !== 'function' || !el.classList) {
       el.remove();
       return;
@@ -80,6 +84,83 @@ export const dialogPart = {
     };
     el.addEventListener('animationend', finish, { once: true });
     setTimeout(finish, 400); // 움직임이 끝났다는 알림이 오지 않아도(창이 가려짐 등) 남지 않게
+  },
+
+  /**
+   * @private
+   * 알림·확인 창을 붙인다. 모달 `<dialog>` 가 열려 있으면 그 안에 — 밖에 두면 z-index 와 상관없이 가려지고 눌리지도 않는데
+   * 키보드 Enter 는 받아서, 보지 못한 확인 창이 "확인" 으로 처리된다. 없으면 body 에 붙인다.
+   * 떠 있는 동안 dialog 가 열리거나 닫히거나 지워지면 따라 옮긴다(함께 사라져 답을 못 받는 일이 없게).
+   *
+   * @param {HTMLElement} el - 붙일 창(#alert·#confirm)
+   * @returns {void}
+   */
+  _placeDialog(el) {
+    S2Util._rehostDialogs(); // 먼저 뜬 창이 아직 다른 곳에 있으면 같은 곳으로 모은다 — 문서 순서가 곧 위아래 순서(_isTopDialog)
+    (S2Util._topModalDialog() || document.body).appendChild(el);
+    OPEN_DIALOGS.push(el);
+    if (!dialogObserver && typeof MutationObserver === 'function') {
+      dialogObserver = new MutationObserver((records) => {
+        // 요소가 붙고 지워지는 알림은 잦으므로, 떠 있는 창이 dialog 와 함께 떨어져 나갔을 때만 다룬다
+        if (records.some((record) => record.type === 'attributes') || OPEN_DIALOGS.some((open) => !open.isConnected)) {
+          S2Util._rehostDialogs();
+        }
+      });
+      dialogObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['open'],
+        childList: true,
+        subtree: true
+      });
+    }
+  },
+
+  /**
+   * @private
+   * 떠 있는 알림·확인 창을 지금의 맨 위 모달 dialog(없으면 body)로 차례를 지켜 옮긴다. 옮겼으면 맨 위 창의 확인 버튼에 포커스를 준다.
+   *
+   * @returns {void}
+   */
+  _rehostDialogs() {
+    if (OPEN_DIALOGS.length === 0) {
+      return;
+    }
+    const host = S2Util._topModalDialog() || document.body;
+    let moved = false;
+    OPEN_DIALOGS.slice().forEach((el) => {
+      if (!el.parentNode) {
+        S2Util._forgetDialog(el); // 페이지가 이 창만 직접 지웠다
+      } else if (el.parentNode !== host) {
+        // 나타나는 움직임을 다시 하지 않게
+        el.style.animation = 'none';
+        if (el.firstElementChild) {
+          el.firstElementChild.style.animation = 'none';
+        }
+        host.appendChild(el);
+        moved = true;
+      }
+    });
+    if (moved) {
+      OPEN_DIALOGS[OPEN_DIALOGS.length - 1].querySelector('#alert-button, #confirm-button2')?.focus();
+    }
+  },
+
+  /**
+   * @private
+   * 닫힌 알림·확인 창을 목록에서 빼고, 남은 창이 없으면 지켜보기를 끝낸다.
+   *
+   * @param {HTMLElement} el - 닫힌 창
+   * @returns {void}
+   */
+  _forgetDialog(el) {
+    const index = OPEN_DIALOGS.indexOf(el);
+    if (index > -1) {
+      OPEN_DIALOGS.splice(index, 1);
+    }
+    if (OPEN_DIALOGS.length === 0 && dialogObserver) {
+      dialogObserver.disconnect();
+      dialogObserver = null;
+    }
   },
 
   alert(message, callback) {
@@ -141,7 +222,7 @@ export const dialogPart = {
       alertElement.appendChild(alertWrapper);
       alertDiv.appendChild(alertElement);
 
-      document.body.appendChild(alertDiv);
+      S2Util._placeDialog(alertDiv);
       document.addEventListener('keydown', handleAlertKeydown, true);
       alertButton.focus();
     });
@@ -182,6 +263,9 @@ export const dialogPart = {
    * @returns {boolean} 맨 위 창이면 true
    */
   _isTopDialog(dialog) {
+    if (dialog.isConnected === false) {
+      return false; // 페이지가 지운 창이 Enter 를 "확인" 으로 받지 않게
+    }
     const dialogs = document.querySelectorAll('#alert.s2, #confirm.s2');
     return dialogs.length === 0 || dialogs[dialogs.length - 1] === dialog;
   },
@@ -283,7 +367,7 @@ export const dialogPart = {
       innerDiv.appendChild(confirmWrapper);
       confirmDiv.appendChild(innerDiv);
 
-      document.body.appendChild(confirmDiv);
+      S2Util._placeDialog(confirmDiv);
       document.addEventListener('keydown', handleConfirmKeydown, true);
       confirmButton2.focus();
     });
