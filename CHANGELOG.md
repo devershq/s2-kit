@@ -122,6 +122,7 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 - `S2Canvas.drawCover(byte[], …)`: phone photos are turned upright per their EXIF orientation.
 - `s2.util.css`, `s2.loading.css`: alerts, confirms and toasts were hidden behind a visible loading overlay — the order is now loading 2147482000 (was 7777777) < dialogs 2147483000 < toasts 2147483100. To change them, set `--s2-z-modal`, `--s2-z-loading`, `--s2-z-dialog` or `--s2-z-toast`. Modals stay at 3000; the new `zIndex` option of `S2Util.showModal` raises a single one.
 - `S2Util.alert`, `confirm`: with a modal `<dialog>` open they were hidden behind it and could not be clicked, yet Enter was taken as "OK" — they now open inside the dialog and move to `body` if it closes or is removed. A confirm removed by the page no longer takes Enter either.
+- `showS2Loading` (also used by `S2Util.fetch`): it could not cover an open modal `<dialog>`, so its buttons could be pressed again during a request — loading now opens inside the dialog and follows dialogs as they open and close.
 - `s2.util.css`: the alert and confirm box still popped in with "reduce motion" on; dialogs and toasts ran off a narrow screen with enlarged text.
 - `S2PdfUtil.PageNumber`: styling only a part (current page, total pages, …) ignored `of(format)`, replaced `thickness` with the default bold width, and ignored a part's font file when the common font was a `PDFont`. `bold(false)` called after `thickness` now turns the stroke off.
 

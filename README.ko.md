@@ -459,7 +459,7 @@ MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // 실패 시 S2JsonExcept
 
 모달만 낮은 것은 모달 안에서 연 달력·선택 목록(`body` 에 붙고 보통 3001~99999)이 모달 위에 보이게 하기 위해서다. 다른 요소에 가려지는 모달 하나만 올리려면 `S2Util.showModal(content, { zIndex: 50000 })`.
 
-`<dialog>` 를 `showModal()` 로 열면 브라우저의 맨 위 층에 떠서 어떤 z-index 로도 넘지 못한다. 그래서 알림·확인 창과 토스트는 열린 dialog 안에 넣어 보여 주고, dialog 가 닫히면 `body` 로 옮긴다.
+`<dialog>` 를 `showModal()` 로 열면 브라우저의 맨 위 층에 떠서 어떤 z-index 로도 넘지 못한다. 그래서 로딩, 알림·확인 창, 토스트는 열린 dialog 안에 넣어 보여 주고, dialog 가 닫히면 `body` 로 옮긴다.
 
 #### 서식 에디터 (`s2.editor.js`, `S2HtmlSanitizer`)
 

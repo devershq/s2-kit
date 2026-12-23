@@ -25,6 +25,46 @@ let g_interval;
 // 모든 토큰이 제거되어야 오버레이가 사라진다. 단순 카운트가 아니라 토큰 단위로 관리하므로,
 // 서로 관련 없는 호출이 우연히 hide()를 한 번 더/덜 호출하더라도 다른 요청의 상태를 침범하지 않는다.
 const g_activeLoadingTokens = new Set();
+// 떠 있는 오버레이와, 그동안 모달 dialog 의 열림·닫힘·지워짐을 지켜보는 MutationObserver
+let g_overlay = null;
+let g_dialogObserver = null;
+
+/**
+ * 오버레이를 붙일 곳. 모달 `<dialog>` 는 맨 위 층에 떠서 밖에 있는 오버레이로는 z-index 와 상관없이 덮을 수 없으므로(요청 중에도 버튼이 다시 눌림)
+ * 열려 있으면 그 안에 붙인다.
+ * @private
+ * @returns {HTMLElement}
+ */
+const overlayHost = () => S2Util._topModalDialog() || document.body;
+
+/**
+ * 오버레이가 떠 있는 동안 dialog 가 열리거나 닫히거나 지워지면 지금의 맨 위 dialog(없으면 body)로 옮긴다.
+ * @private
+ */
+const watchDialogs = () => {
+  if (g_dialogObserver || typeof MutationObserver !== 'function') {
+    return;
+  }
+  g_dialogObserver = new MutationObserver((records) => {
+    // 부모가 없으면 페이지가 오버레이만 직접 지운 것이다
+    if (!g_overlay || !g_overlay.parentNode) {
+      return;
+    }
+    // 요소가 붙고 지워지는 알림은 잦으므로, 오버레이가 dialog 와 함께 떨어져 나갔을 때만 다룬다
+    if (records.some((record) => record.type === 'attributes') || !g_overlay.isConnected) {
+      const host = overlayHost();
+      if (g_overlay.parentNode !== host) {
+        host.appendChild(g_overlay);
+      }
+    }
+  });
+  g_dialogObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['open'],
+    childList: true,
+    subtree: true
+  });
+};
 
 /**
  * 로딩 오버레이 DOM과 프로그레스 바 인터벌을 정리한다.
@@ -38,6 +78,11 @@ const removeLoadingOverlay = () => {
   const loadingOverlay = document.querySelector('.s2-loading-overlay');
   if (loadingOverlay) {
     loadingOverlay.remove();
+  }
+  g_overlay = null;
+  if (g_dialogObserver) {
+    g_dialogObserver.disconnect();
+    g_dialogObserver = null;
   }
 };
 
@@ -146,14 +191,16 @@ export const showS2Loading = (options) => {
         </div>
     `;
 
-    S2Util.replaceChildren(document.body, loadingHtml, {
+    S2Util.replaceChildren(overlayHost(), loadingHtml, {
       isAppend: true,
       onNodeReady: (node) => {
+        g_overlay = node;
         if (options && (options.showOverlay || options.showProgress)) {
           node.classList.add('background');
         }
       }
     });
+    watchDialogs();
 
     if (options && options.showProgress) {
       setProgressBar(0);

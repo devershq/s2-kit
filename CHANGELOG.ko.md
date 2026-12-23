@@ -100,6 +100,7 @@
 - `S2Canvas.drawCover(byte[], …)`: 휴대폰 사진을 EXIF 방향대로 바로 세워 그린다.
 - `s2.util.css`·`s2.loading.css`: 로딩이 떠 있으면 알림·확인 창과 토스트가 그 뒤에 가려지던 문제 — 로딩 2147482000(전에는 7777777) < 알림·확인 창 2147483000 < 토스트 2147483100 으로 바꿨다. 값은 `--s2-z-modal`·`--s2-z-loading`·`--s2-z-dialog`·`--s2-z-toast` 로 바꾼다. 모달(3000)은 그대로이며, 한 창만 올리는 `S2Util.showModal` 의 `zIndex` 옵션을 더했다.
 - `S2Util.alert`·`confirm`: 모달 `<dialog>` 가 열려 있으면 그 뒤에 가려져 누를 수 없는데 Enter 는 "확인" 으로 받던 문제 — 이제 열린 dialog 안에 뜨고, dialog 가 닫히거나 지워지면 `body` 로 옮겨 답을 받는다. 페이지가 지운 확인 창도 더는 Enter 를 받지 않는다.
+- `showS2Loading`(`S2Util.fetch` 의 로딩 포함): 열린 모달 `<dialog>` 를 덮지 못해 요청 중에도 그 안의 버튼을 다시 누를 수 있던 문제 — 이제 dialog 안에 뜨고, dialog 가 열리고 닫히면 따라 옮긴다.
 - `s2.util.css`: "움직임 줄이기" 설정에서도 알림·확인 상자가 커지며 나타나던 문제, 좁은 화면에서 글자를 키우면 창과 토스트가 화면 밖으로 나가던 문제.
 - `S2PdfUtil.PageNumber`: 일부(현재 쪽·전체 쪽 등)만 꾸미면 `of(format)` 이 무시되고, `thickness` 가 기본 볼드 두께로 바뀌고, 공통 글꼴이 `PDFont` 일 때 일부에 준 글꼴 파일을 쓰지 않던 문제. `thickness` 뒤에 부른 `bold(false)` 도 이제 굵기를 끈다.
 

@@ -463,7 +463,7 @@ Modal 3000 < loading 2147482000 < alert/confirm 2147483000 < toast 2147483100 (t
 
 Modals stay low so that date pickers and select lists opened inside them (attached to `body`, usually at 3001-99999) show above the modal. To raise one modal that is covered by something else, use `S2Util.showModal(content, { zIndex: 50000 })`.
 
-A `<dialog>` opened with `showModal()` sits in the browser's top layer, above any z-index. Alerts, confirms and toasts are therefore placed inside the open dialog, and moved to `body` when it closes.
+A `<dialog>` opened with `showModal()` sits in the browser's top layer, above any z-index. Loading, alerts, confirms and toasts are therefore placed inside the open dialog, and moved to `body` when it closes.
 
 #### Rich-text editor (`s2.editor.js`, `S2HtmlSanitizer`)
 
