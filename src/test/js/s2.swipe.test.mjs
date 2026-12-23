@@ -15,9 +15,12 @@ globalThis.window = {
   matchMedia: () => ({ matches: reduced }), // 기본은 동작 줄이기 — 효과 없이 바로 넘어가 시험이 기다리지 않는다
   getSelection: () => ({ isCollapsed: true, toString: () => '' })
 };
+/** 떠 있는 S2Util 알림·확인·모달 창 */
+let s2Windows = [];
 globalThis.document = {
   visibilityState: 'visible',
   querySelector: (selector) => (selector === 'dialog[open]' && openDialog ? {} : null),
+  querySelectorAll: () => s2Windows,
   addEventListener: (type, handler) => { docHandlers[type] = handler; },
   removeEventListener: (type) => { delete docHandlers[type]; }
 };
@@ -86,6 +89,25 @@ test('swiping left goes next, right goes prev, only where allowed', () => {
   drag(el, [100, 200], [300, 205]); // prev 는 막힘 — 제자리로
   assert.deepEqual(seen, ['next']);
   assert.equal(el.style.transform, '');
+  swipe.destroy();
+});
+
+test('ignores touches, arrow keys and the wheel while an S2Util alert, confirm or modal covers the element', () => {
+  const el = fakeElement();
+  const seen = [];
+  const swipe = S2Swipe.attach(el, { onSwipe: (d) => seen.push(d), keys: true, wheel: true, immediate: true });
+  const tryAll = () => {
+    drag(el, [300, 200], [100, 200]);
+    docHandlers.keydown({ key: 'ArrowRight', target: el, preventDefault() {} });
+    for (let i = 0; i < 4; i++) docHandlers.wheel({ deltaX: 60, deltaY: 0, deltaMode: 0, target: el, preventDefault() {} });
+  };
+  s2Windows = [{ contains: () => false }];
+  tryAll();
+  assert.deepEqual(seen, []);
+  s2Windows = [{ contains: (node) => node === el }]; // 모달 안에 둔 요소는 그 모달이 떠 있어도 넘긴다
+  docHandlers.keydown({ key: 'ArrowRight', target: el, preventDefault() {} });
+  assert.deepEqual(seen, ['next']);
+  s2Windows = [];
   swipe.destroy();
 });
 

@@ -195,7 +195,10 @@ const insideHorizontalScroller = (target, root) => {
   return false;
 };
 
-const hasOpenDialog = () => document.querySelector('dialog[open]') !== null;
+/** 손짓을 받을 영역이 창에 가려져 있는지 — 열린 dialog 이거나, 이 영역을 담고 있지 않은 S2Util 의 알림·확인·모달 창 */
+const hasOpenDialog = (area) =>
+  document.querySelector('dialog[open]') !== null ||
+  Array.prototype.some.call(document.querySelectorAll('#alert.s2, #confirm.s2, .s2-modal'), (el) => !el.contains(area));
 
 const hasSelection = () => {
   const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
@@ -394,7 +397,7 @@ const attach = (element, options) => {
     if (touch.clientX < o.edge || touch.clientX > window.innerWidth - o.edge) {
       return;
     }
-    if ((target.closest && target.closest(o.ignore)) || hasOpenDialog() || hasSelection() || insideHorizontalScroller(target, area)) {
+    if ((target.closest && target.closest(o.ignore)) || hasOpenDialog(area) || hasSelection() || insideHorizontalScroller(target, area)) {
       return;
     }
     start = { x: touch.clientX, y: touch.clientY, axis: null, dx: 0, lastX: touch.clientX, lastT: event.timeStamp, velocity: 0 };
@@ -452,7 +455,7 @@ const attach = (element, options) => {
       return;
     }
     const target = event.target;
-    if ((target && target.closest && target.closest(o.ignore)) || hasOpenDialog()) {
+    if ((target && target.closest && target.closest(o.ignore)) || hasOpenDialog(area)) {
       return;
     }
     const dir = event.key === 'ArrowRight' ? 'next' : 'prev';
@@ -479,7 +482,7 @@ const attach = (element, options) => {
     }
     if (!wheel) {
       const target = event.target;
-      const skip = busy || (target && target.closest && target.closest(o.ignore)) || hasOpenDialog() || insideHorizontalScroller(target, null);
+      const skip = busy || (target && target.closest && target.closest(o.ignore)) || hasOpenDialog(area) || insideHorizontalScroller(target, null);
       wheel = { axis: skip ? 'y' : null, dx: 0, dy: 0, done: false, timer: 0 };
       peekMissing = null;
     }

@@ -125,6 +125,7 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 - `showS2Loading` (also used by `S2Util.fetch`): it could not cover an open modal `<dialog>`, so its buttons could be pressed again during a request — loading now opens inside the dialog and follows dialogs as they open and close.
 - `S2Util.confirm`: Enter with the cancel button focused was taken as "OK". In `alert` and `confirm`, Tab moved on to the covered page behind, and `await` never finished if the page removed the window (`confirm` now gives `false`).
 - Covered buttons could still be pressed with the keyboard (Enter, Space) while loading was shown; typing is not blocked. With "reduce motion" on, the loading shapes no longer move.
+- `S2Swipe`: arrow keys and the trackpad still moved the page behind an open `S2Util.alert`, `confirm` or `showModal` window (only `<dialog>` was checked).
 - Two gaps at the oldest supported browsers: `destroy()` of `S2Editor` threw on Chrome 80-85, Safari 13.1 and Firefox 74-77, and confirm and editor toolbar buttons touched each other on Chrome 80-83 and Safari 14.0 or older.
 - `s2.util.css`: the alert and confirm box still popped in with "reduce motion" on; dialogs and toasts ran off a narrow screen with enlarged text.
 - `S2PdfUtil.PageNumber`: styling only a part (current page, total pages, …) ignored `of(format)`, replaced `thickness` with the default bold width, and ignored a part's font file when the common font was a `PDFont`. `bold(false)` called after `thickness` now turns the stroke off.
