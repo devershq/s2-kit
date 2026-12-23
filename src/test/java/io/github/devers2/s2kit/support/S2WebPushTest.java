@@ -98,7 +98,8 @@ class S2WebPushTest {
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             String[] keys = S2WebPush.generateKeys();
-            S2WebPushSender sender = new S2WebPushSender(keys[0], keys[1], "mailto:a@example.com");
+            S2WebPushSender sender = new S2WebPushSender(keys[0], keys[1], "mailto:a@example.com", java.time.Clock.systemUTC(),
+                    java.net.http.HttpClient.newHttpClient());
             KeyPair ua = S2WebPush.newKeyPair();
             byte[] auth = new byte[16];
             String p256dh = B64.encodeToString(S2WebPush.rawPublicKey((ECPublicKey) ua.getPublic()));
@@ -109,6 +110,12 @@ class S2WebPushTest {
             assertEquals(S2WebPushSender.Result.FAILED, sender.send(base + "/fail/1", p256dh, B64.encodeToString(auth), payload, Duration.ofHours(1)));
             assertEquals(S2WebPushSender.Result.FAILED, sender.send(base + "/ok/2", "bad", B64.encodeToString(auth), payload, Duration.ofHours(1)));
 
+            // 기본 생성자는 브라우저 푸시 서비스가 아닌 주소(구독으로 받은 내부망 주소 등)로는 보내지 않는다
+            int before = headers.size();
+            S2WebPushSender checked = new S2WebPushSender(keys[0], keys[1], "mailto:a@example.com");
+            assertEquals(S2WebPushSender.Result.FAILED, checked.send(base + "/ok/3", p256dh, B64.encodeToString(auth), payload, Duration.ofHours(1)));
+            assertEquals(before, headers.size());
+
             Map<String, String> first = headers.get(0);
             assertEquals("aes128gcm", first.get("content-encoding"));
             assertEquals("3600", first.get("ttl"));
@@ -117,6 +124,20 @@ class S2WebPushTest {
             assertThrows(IllegalArgumentException.class, () -> new S2WebPushSender(keys[0], S2WebPush.generateKeys()[1], "mailto:a@example.com"));
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void onlyBrowserPushServicesAreKnown() {
+        for (String endpoint : List.of("https://fcm.googleapis.com/fcm/send/abc:def", "https://android.googleapis.com/gcm/send/x",
+                "https://updates.push.services.mozilla.com/wpush/v2/x", "https://web.push.apple.com/x", "https://WEB.push.apple.com:443/x",
+                "https://wns2-par02p.notify.windows.com/w/?token=x")) {
+            assertTrue(S2WebPushSender.isKnownPushService(endpoint), endpoint);
+        }
+        for (String endpoint : Arrays.asList(null, "", "not a url", "http://fcm.googleapis.com/x", "https://127.0.0.1/x", "https://evil.example/fcm.googleapis.com",
+                "https://fcm.googleapis.com.evil.example/x", "https://evilfcm.googleapis.com/x", "https://fcm.googleapis.com@evil.example/x",
+                "https://user@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "file:///etc/passwd")) {
+            assertFalse(S2WebPushSender.isKnownPushService(endpoint), String.valueOf(endpoint));
         }
     }
 }

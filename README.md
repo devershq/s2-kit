@@ -526,6 +526,10 @@ switch (sender.send(endpoint, p256dh, auth, json, Duration.ofHours(24))) {
 }
 ```
 
+The endpoint comes from the page, so a sender made this way only sends to known browser push services (Google, Mozilla,
+Microsoft, Apple); anything else is `FAILED`. Check with `S2WebPushSender.isKnownPushService(endpoint)` when saving a
+subscription, and always when you make the sender with your own `HttpClient`, which does not check.
+
 To turn it on from a page, `S2Push.ensure` does permission dialog → subscribe → save on the server → resulting state in one call.
 Call it from a click handler and turn things on only when the result is `'on'`. Once the user blocks notifications (`'denied'`)
 the site cannot ask again — the browser refuses without a dialog — so point them to the browser's site settings

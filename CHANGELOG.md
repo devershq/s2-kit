@@ -112,6 +112,10 @@ The version number now follows s2-util, which it is used with (2.2.1 comes after
 - `S2Util.jsonToFormData`: leaves out `null`/`undefined` instead of sending them as text. `formDataToJson`: an empty first value of a repeated name was lost.
 - `S2Util.createNodeFragment` (`thead`, `tfoot`, `caption`, `col`), `options` (value 0), `comma` (commas in decimals, `null`), `validate` (error with a regular expression `mask`; `length`/`minlength` on an empty optional field) fixed.
 - `S2Date.diff(…, 'year', true)`: dropped the part below a month.
+- `S2SftpFileManagerImpl`: when a folder it had created was removed on the server, uploads failed for up to five minutes — the folder is created again and the file sent.
+- `SpringSftpFileManagerImpl`: a healthy transfer longer than 35 minutes was cut off as an abandoned session (the time now counts from the last progress). `readFile` reports a missing file as `s2kit.file.notFound` without an error log, like the JSch and S3 managers.
+- `S2WebPushSender`: made with the default constructor, it only sends to known browser push services (so a made-up endpoint cannot reach the internal network). Added `isKnownPushService(endpoint)` for checking a subscription when saving it.
+- `S2HashUtil.hash`/`S2EncryptionUtil.encrypt(…, password)`: PBKDF2 iterations raised to the 600,000 OWASP recommends (310,000 and 65,536 before). Existing values still verify and decrypt, and `needsRehash` returns `true` for older hashes.
 
 ### Removed
 

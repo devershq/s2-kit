@@ -275,7 +275,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                     TRANSFER_IDLE_CHECK_INTERVAL_MILLIS);
             try {
                 createdNewFile = !overwrite;
-                channel.put(bufferedInput, remoteFileFullPath, monitor);
+                putCreatingDir(channel, bufferedInput, remoteFileFullPath, monitor, ChannelSftp.OVERWRITE);
                 createdNewFile = false; // 전송 완료: 이후 실패해도 파일은 온전하다
             } finally {
                 watchdog.cancel(false);
@@ -471,6 +471,25 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     }
 
     /**
+     * 파일을 보낸다. 만들어 둔 것으로 기억하는 폴더가 서버에서 지워졌으면 다시 만들고 한 번 더 보낸다. 서버는 파일을 열 때 폴더가 없다고
+     * 알리므로 그때까지 {@code in} 은 읽히지 않았다.
+     */
+    private void putCreatingDir(ChannelSftp channel, InputStream in, String path, SizeTrackingMonitor monitor, int mode)
+            throws SftpException {
+        try {
+            channel.put(in, path, monitor, mode);
+        } catch (SftpException e) {
+            var dir = parentDirOf(path);
+            if (e.id != ChannelSftp.SSH_FX_NO_SUCH_FILE || dir == null) {
+                throw e;
+            }
+            createdDirs.remove(dir);
+            ensureRemoteDir(channel, dir);
+            channel.put(in, path, monitor, mode);
+        }
+    }
+
+    /**
      * 대상 파일의 폴더가 없으면 만든다 (TTL 캐시로 네트워크 호출 최소화).
      */
     private void ensureRemoteDir(ChannelSftp channel, String remoteDir) {
@@ -542,7 +561,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                     TRANSFER_IDLE_CHECK_INTERVAL_MILLIS);
             // RESUME: 서버의 부분 파일 크기만큼 원본을 건너뛰고 그 뒤부터 덧붙인다
             try (var in = java.nio.file.Files.newInputStream(source)) {
-                channel.put(in, part, monitor, resume ? ChannelSftp.RESUME : ChannelSftp.OVERWRITE);
+                putCreatingDir(channel, in, part, monitor, resume ? ChannelSftp.RESUME : ChannelSftp.OVERWRITE);
             } finally {
                 watchdog.cancel(false);
             }

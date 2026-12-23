@@ -137,6 +137,17 @@ class S2EncryptionUtilTest {
         }
 
         @Test
+        @DisplayName("60만 회로 키를 만들고, 65,536회로 만든 예전 암호문도 복호화한다")
+        void iterationCount() throws Exception {
+            var current = java.nio.ByteBuffer.wrap(java.util.Base64.getDecoder().decode(
+                    S2EncryptionUtil.encrypt("x", "pw").substring(S2EncryptionUtil.FORMAT_PREFIX.length())));
+            assertEquals(600_000, current.getInt());
+
+            // 65,536회일 때 만든 값
+            assertEquals("예전 값", S2EncryptionUtil.decrypt("s2v2:AAEAAImruWPcB/DE8uUourY/5/m6eCpG2MKwOEPYUcmYFuzXAePnqk3XSeh0ZCsSMjWH0k5bBjOH4Q==", "pw"));
+        }
+
+        @Test
         @DisplayName("암호문의 반복 횟수가 비정상이면 키 생성 전에 거부한다")
         void forgedIterationCount() throws Exception {
             String encrypted = S2EncryptionUtil.encrypt("test", PASSWORD);

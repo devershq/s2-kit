@@ -90,6 +90,10 @@
 - `S2Util.jsonToFormData`: `null`·`undefined` 를 글자로 보내지 않고 뺀다. `formDataToJson`: 같은 이름의 값 중 빈 첫 값이 사라지던 문제.
 - `S2Util.createNodeFragment`(`thead`·`tfoot`·`caption`·`col`), `options`(값 0), `comma`(소수부의 쉼표, `null`), `validate`(정규식 `mask` 오류, 비운 선택 입력칸의 `length`·`minlength`) 오류 수정.
 - `S2Date.diff(…, 'year', true)`: 한 달 미만을 버리던 문제.
+- `S2SftpFileManagerImpl`: 만들어 둔 폴더가 서버에서 지워지면 최대 5분 동안 업로드가 실패하던 문제 — 다시 만들고 보낸다.
+- `SpringSftpFileManagerImpl`: 35분이 넘는 정상 전송이 방치된 세션으로 회수돼 끊기던 문제(이제 마지막으로 진행된 때부터 잰다). `readFile` 은 없는 파일을 JSch·S3 구현처럼 오류 로그 없이 `s2kit.file.notFound` 로 알린다.
+- `S2WebPushSender`: 기본 생성자로 만들면 알려진 브라우저 푸시 서비스로만 보낸다(지어낸 구독 주소로 내부망에 요청을 보내지 않게). 구독을 저장할 때 쓰는 `isKnownPushService(endpoint)` 추가.
+- `S2HashUtil.hash`·`S2EncryptionUtil.encrypt(…, 비밀번호)`: PBKDF2 반복 횟수를 OWASP 권고인 600,000 회로 올림(전에는 310,000·65,536 회). 전에 만든 값도 그대로 검증·복호화되며, `needsRehash` 가 예전 해시에 `true` 를 돌려준다.
 
 ### 제거
 

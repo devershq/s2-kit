@@ -421,6 +421,27 @@ class SftpIntegrationTest {
             }
         }
 
+        // 만든 폴더를 기억하는 동안 서버에서 그 폴더가 지워지면, 기억이 만료될 때까지(기본 5분) 업로드가 계속 실패했다
+        @Test
+        void recreatesAFolderRemovedOnTheServer() throws IOException {
+            var source = Files.writeString(Files.createTempFile("s2kit-", ".txt"), "resumable");
+            try (var sftp = manager(knownHosts.toString(), false)) {
+                sftp.writeFile(data("first"), "/gone/sub", "a.txt");
+                Files.delete(root.resolve("gone/sub/a.txt"));
+                Files.delete(root.resolve("gone/sub"));
+                Files.delete(root.resolve("gone"));
+                assertEquals(6, sftp.writeFile(data("second"), "/gone/sub", "a.txt"));
+                assertEquals("second", Files.readString(root.resolve("gone/sub/a.txt")));
+
+                Files.delete(root.resolve("gone/sub/a.txt"));
+                Files.delete(root.resolve("gone/sub"));
+                assertEquals(9, sftp.writeFile(source, "/gone/sub", "b.txt", false, "key1"));
+                assertEquals("resumable", Files.readString(root.resolve("gone/sub/b.txt")));
+            } finally {
+                Files.delete(source);
+            }
+        }
+
         @Test
         void readingAMissingFileSaysNotFound() {
             try (var sftp = manager(knownHosts.toString(), false)) {
@@ -672,6 +693,75 @@ class SftpIntegrationTest {
                 stream.close(); // closing again is harmless | 다시 닫아도 문제없음
                 assertEquals(0, pool.getNumActive());
                 sftp.deleteFile("/idle", "i.txt");
+            }
+        }
+
+        @Test
+        void readingAMissingFileSaysNotFound() {
+            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
+                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
+                var e = assertThrows(S2RuntimeException.class, () -> sftp.readFile("/missing-spring", "none.txt"));
+                assertTrue(e.getMessage().startsWith("Remote file not found"), e.getMessage());
+                assertEquals("none.txt을(를) 찾을 수 없습니다.",
+                        io.github.devers2.s2util.message.S2Localizable.findLocalizedMessage(e, java.util.Locale.KOREAN).orElseThrow());
+                // 세션은 풀로 돌아가 다음 요청이 그대로 된다
+                assertEquals(1, sftp.writeFile(data("x"), "/missing-spring", "now.txt"));
+            }
+        }
+
+        // 반납되지 않은 세션을 회수하는 시간(35분)을 빌린 때부터 재서, 그보다 오래 걸리는 정상 전송이 도중에 끊겼다
+        @Test
+        void aLongTransferKeepsItsSession() throws Exception {
+            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
+                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
+                @SuppressWarnings("unchecked")
+                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<Object>) context.getBean(
+                        org.apache.commons.pool2.impl.GenericObjectPool.class);
+                // 앱이 쓰는 설정 그대로 회수 시간만 1초로 줄인다 (설정을 돌려주는 메서드가 없어 필드를 읽음)
+                var field = org.apache.commons.pool2.impl.BaseGenericObjectPool.class.getDeclaredField("abandonedConfig");
+                field.setAccessible(true);
+                ((org.apache.commons.pool2.impl.AbandonedConfig) field.get(pool)).setRemoveAbandonedTimeout(java.time.Duration.ofSeconds(1));
+
+                class SlowStream extends java.io.InputStream {
+                    private int left = 10;
+
+                    @Override
+                    public int read() throws IOException {
+                        if (left-- <= 0) {
+                            return -1;
+                        }
+                        try {
+                            Thread.sleep(200);
+                            pool.evict(); // 풀 정비(1분 주기)를 앞당긴다
+                        } catch (Exception e) {
+                            throw new IOException(e);
+                        }
+                        return 'x';
+                    }
+
+                    @Override
+                    public int read(byte[] b, int off, int len) throws IOException {
+                        int value = read();
+                        if (value < 0) {
+                            return -1;
+                        }
+                        b[off] = (byte) value;
+                        return 1;
+                    }
+                }
+                assertEquals(10, sftp.writeFile(new SlowStream(), "/long", "l.txt", true));
+                try (var in = sftp.readFile("/long", "l.txt")) {
+                    for (int i = 0; i < 10; i++) {
+                        assertEquals('x', in.read());
+                        Thread.sleep(200);
+                        pool.evict();
+                    }
+                }
+                // 쓰지 않는 세션은 그대로 회수된다
+                pool.borrowObject();
+                Thread.sleep(1200);
+                pool.evict();
+                assertEquals(0, pool.getNumActive());
             }
         }
 

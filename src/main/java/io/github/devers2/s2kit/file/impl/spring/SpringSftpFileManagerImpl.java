@@ -165,7 +165,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
         try {
             session = borrowSessionSafely();
             try (InputStream bufferedInput = new BufferedInputStream(fileData);
-                    CountingInputStream countingInput = new CountingInputStream(bufferedInput)) {
+                    CountingInputStream countingInput = new CountingInputStream(bufferedInput, new SessionUse(sessionPool, session))) {
                 // 디렉토리가 없으면 생성 (saveName 에 하위 폴더가 있을 수 있으므로 대상 파일의 상위 폴더)
                 String remoteDir = parentDirOf(remoteFileFullPath);
                 if (remoteDir != null) {
@@ -230,7 +230,9 @@ public class SpringSftpFileManagerImpl implements FileManager {
         try {
             session = borrowSessionSafely(); // 수정된 메서드 사용
             if (!session.exists(remoteFileFullPath)) {
-                throw new IOException("File not found: " + remoteFileFullPath);
+                // 파일이 없는 것은 호출 측이 처리할 일(예: 다른 파일로 대체)이라 오류 로그를 남기지 않는다 (JSch·S3 구현과 같음)
+                throw new S2RuntimeException("Remote file not found: " + remoteFileFullPath,
+                        S2KitMessages.key("s2kit.file.notFound", saveName));
             }
 
             InputStream rawInputStream = session.readRaw(remoteFileFullPath);
@@ -365,7 +367,8 @@ public class SpringSftpFileManagerImpl implements FileManager {
                 session.remove(part);
                 offset = 0L;
             }
-            try (InputStream in = java.nio.file.Files.newInputStream(source)) {
+            try (InputStream in = new CountingInputStream(java.nio.file.Files.newInputStream(source),
+                    new SessionUse(sessionPool, session))) {
                 if (offset > 0) {
                     logger.info("Resuming upload: {} ({} / {} bytes)", target, offset, sourceSize);
                     in.skipNBytes(offset);
@@ -451,6 +454,37 @@ public class SpringSftpFileManagerImpl implements FileManager {
     }
 
     /**
+     * 전송이 진행 중임을 풀에 알려, 회수 시간보다 오래 걸리는 정상 전송의 세션이 방치된 것으로 회수되지 않게 한다. 읽을 때마다 부르되
+     * 실제 알림은 회수 시간의 1/4(최대 30초)마다 한 번만 한다.
+     */
+    private static final class SessionUse {
+        private final GenericObjectPool<SftpSession> pool;
+        private final SftpSession session;
+        private final long intervalNanos;
+        private long lastNanos = System.nanoTime();
+
+        SessionUse(GenericObjectPool<SftpSession> pool, SftpSession session) {
+            this.pool = pool;
+            this.session = session;
+            this.intervalNanos = Math.min(java.util.concurrent.TimeUnit.SECONDS.toNanos(30),
+                    pool.getRemoveAbandonedTimeoutDuration().toNanos() / 4);
+        }
+
+        void touch() {
+            long now = System.nanoTime();
+            if (now - lastNanos < intervalNanos) {
+                return;
+            }
+            lastNanos = now;
+            try {
+                pool.use(session);
+            } catch (IllegalStateException e) {
+                logger.debug("The SFTP session has already left the pool", e); // 이미 반납·회수됨: 전송 쪽에서 오류가 난다
+            }
+        }
+    }
+
+    /**
      * 다운로드 스트림. 닫으면(또는 마지막 읽기 이후 idleMillis 동안 읽지 않아 자동으로 닫히면) 세션을 한 번만 반납한다.
      */
     private static final class IdleClosingStream extends S2ResourceInputStream {
@@ -458,12 +492,14 @@ public class SpringSftpFileManagerImpl implements FileManager {
         private final SftpSession session;
         private final AtomicBoolean closing = new AtomicBoolean();
         private final ScheduledFuture<?> idleCheck;
+        private final SessionUse sessionUse;
         private volatile long lastActivityAtMillis = System.currentTimeMillis();
 
         IdleClosingStream(InputStream raw, GenericObjectPool<SftpSession> pool, SftpSession session, long idleMillis) {
             super(raw);
             this.pool = pool;
             this.session = session;
+            this.sessionUse = new SessionUse(pool, session);
             this.idleCheck = S2TransferWatchdog.scheduleCheck(() -> {
                 if (!closing.get() && System.currentTimeMillis() - lastActivityAtMillis >= idleMillis) {
                     logger.warn("Closing an SFTP download stream left open for {}ms", idleMillis);
@@ -474,6 +510,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
 
         private <T> T touch(T result) {
             lastActivityAtMillis = System.currentTimeMillis();
+            sessionUse.touch();
             return result;
         }
 
@@ -518,14 +555,17 @@ public class SpringSftpFileManagerImpl implements FileManager {
 
     private static class CountingInputStream extends FilterInputStream {
         private long byteCount = 0L;
+        private final SessionUse sessionUse;
 
-        protected CountingInputStream(InputStream in) {
+        protected CountingInputStream(InputStream in, SessionUse sessionUse) {
             super(in);
+            this.sessionUse = sessionUse;
         }
 
         @Override
         public int read() throws IOException {
             int b = super.read();
+            sessionUse.touch();
             if (b != -1) {
                 byteCount++;
             }
@@ -535,6 +575,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
         @Override
         public int read(byte[] b, int off, int len) throws IOException {
             int n = super.read(b, off, len);
+            sessionUse.touch();
             if (n > 0) {
                 byteCount += n;
             }

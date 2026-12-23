@@ -44,7 +44,7 @@ import javax.crypto.spec.SecretKeySpec;
  * <li><b>키 방식</b> ({@link #encrypt(String, SecretKey)}, 접두사 {@code s2k1:<키 이름>:}): {@link #generateKey()}로 만든 무작위 키를
  * 설정·비밀 저장소에 보관하고 계속 사용한다. 호출마다 AES 만 수행하므로 빠르다(1건 1ms 미만). DB 컬럼 암호화, 목록 화면 복호화처럼 여러 건을 처리할 때
  * 쓴다. 암호문에 키 이름이 기록되므로 {@link KeyRing}으로 서비스를 멈추지 않고 키를 교체할 수 있다.</li>
- * <li><b>비밀번호 방식</b> ({@link #encrypt(String, String)}, 접두사 {@code s2v2:}): 사람이 입력한 비밀번호에서 매번 PBKDF2(65,536회)로 키를
+ * <li><b>비밀번호 방식</b> ({@link #encrypt(String, String)}, 접두사 {@code s2v2:}): 사람이 입력한 비밀번호에서 매번 PBKDF2(600,000회)로 키를
  * 만든다. 추측 공격을 늦추려고 일부러 느리게(1건 약 70ms) 만든 것이므로 가끔 한 건씩 쓸 때 사용한다.</li>
  * </ul>
  * <p>
@@ -74,7 +74,10 @@ public class S2EncryptionUtil {
     private static final int KEY_BYTES = 32;
 
     private static final int KEY_LENGTH = 256;
-    private static final int ITERATION_COUNT = 65536;
+    /** PBKDF2 iterations for new ciphertexts (OWASP: PBKDF2-HMAC-SHA256 ≥ 600,000) | 새 암호문의 반복 횟수 */
+    private static final int ITERATION_COUNT = 600_000;
+    /** Iterations of the 1.x format | 1.x 형식의 반복 횟수 */
+    private static final int LEGACY_ITERATION_COUNT = 65536;
     /** Upper bound for the iteration count read from a ciphertext (limits CPU spent on forged input) | 암호문에서 읽는 반복 횟수 상한 */
     private static final int MAX_ITERATION_COUNT = 10_000_000;
     private static final int SALT_LENGTH = 16;
@@ -538,7 +541,7 @@ public class S2EncryptionUtil {
         System.arraycopy(combined, SALT_LENGTH + LEGACY_IV_LENGTH, encrypted, 0, encrypted.length);
 
         var cipher = Cipher.getInstance(LEGACY_ALGORITHM);
-        cipher.init(Cipher.DECRYPT_MODE, generateKey(password, salt, ITERATION_COUNT), new IvParameterSpec(iv));
+        cipher.init(Cipher.DECRYPT_MODE, generateKey(password, salt, LEGACY_ITERATION_COUNT), new IvParameterSpec(iv));
         return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
     }
 

@@ -113,6 +113,21 @@ class S2HashUtilTest {
         }
 
         @Test
+        @DisplayName("반복 횟수가 지금보다 적은 해시(예전 31만 회)도 검증되고, 다시 해시하라고 알려 준다")
+        void olderIterationCount() throws Exception {
+            var salt = new byte[16];
+            var hash = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(new javax.crypto.spec.PBEKeySpec("pw".toCharArray(), salt, 310_000, 256)).getEncoded();
+            var stored = S2HashUtil.FORMAT_PREFIX + java.util.Base64.getEncoder().encodeToString(
+                    java.nio.ByteBuffer.allocate(4 + 16 + 32).putInt(310_000).put(salt).put(hash).array());
+            assertTrue(S2HashUtil.verify("pw", stored));
+            assertTrue(S2HashUtil.needsRehash(stored));
+
+            var current = S2HashUtil.hash("pw").substring(S2HashUtil.FORMAT_PREFIX.length());
+            assertEquals(600_000, java.nio.ByteBuffer.wrap(java.util.Base64.getDecoder().decode(current)).getInt());
+        }
+
+        @Test
         @DisplayName("너무 짧은 storedHash로 verify하면 false를 반환한다")
         void verifyTooShortHash() throws Exception {
             // Salt(16바이트) 이하 길이의 Base64

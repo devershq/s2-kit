@@ -27,6 +27,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import io.github.devers2.s2util.log.S2LogManager;
@@ -79,12 +81,18 @@ public final class S2WebPushSender {
     private final String subject;
     private final Clock clock;
     private final HttpClient http;
+    private final boolean knownServicesOnly;
+
+    /** 브라우저 푸시 서비스의 주소: 크롬·삼성 인터넷 등(FCM), 파이어폭스, 엣지, 사파리 */
+    private static final List<String> PUSH_SERVICE_HOSTS = List.of("fcm.googleapis.com", "android.googleapis.com",
+            "push.services.mozilla.com", "notify.windows.com", "push.apple.com");
 
     /**
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 서버 VAPID 키 쌍과 연락처로 만듭니다.
+     * 서버 VAPID 키 쌍과 연락처로 만듭니다. 알려진 브라우저 푸시 서비스({@link #isKnownPushService})로만 보냅니다 — 구독 주소는 화면이
+     * 보내온 값이라, 그대로 믿으면 서버가 내부망 등 아무 주소로나 요청을 보내게 됩니다.
      *
      * @param publicKey  VAPID 공개 키(base64url — 화면의 {@code S2Push.subscribe} 에도 같은 값)
      * @param privateKey VAPID 개인 키(base64url)
@@ -92,16 +100,21 @@ public final class S2WebPushSender {
      * @throws IllegalArgumentException 두 키가 한 쌍이 아님
      */
     public S2WebPushSender(String publicKey, String privateKey, String subject) {
-        this(publicKey, privateKey, subject, Clock.systemUTC(), HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+        this(publicKey, privateKey, subject, Clock.systemUTC(), HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), true);
     }
 
     /**
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 시계·HTTP 클라이언트를 정해 만듭니다(시험, 프록시 등).
+     * 시계·HTTP 클라이언트를 정해 만듭니다(시험, 프록시, 목록에 없는 푸시 서비스 등). 이렇게 만들면 구독 주소를 검사하지 않으므로,
+     * 부르는 쪽이 {@link #isKnownPushService} 등으로 먼저 확인합니다.
      */
     public S2WebPushSender(String publicKey, String privateKey, String subject, Clock clock, HttpClient http) {
+        this(publicKey, privateKey, subject, clock, http, false);
+    }
+
+    private S2WebPushSender(String publicKey, String privateKey, String subject, Clock clock, HttpClient http, boolean knownServicesOnly) {
         if (!S2WebPush.isPair(publicKey, privateKey)) {
             throw new IllegalArgumentException("Web push public and private keys are not a P-256 key pair");
         }
@@ -110,6 +123,37 @@ public final class S2WebPushSender {
         this.subject = Objects.requireNonNull(subject, "subject");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.http = Objects.requireNonNull(http, "http");
+        this.knownServicesOnly = knownServicesOnly;
+    }
+
+    /**
+     * Whether an endpoint belongs to a known browser push service (Google, Mozilla, Microsoft, Apple) over HTTPS. Check it
+     * when a page registers a subscription, so the server never sends requests to an address someone made up.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 구독 주소가 알려진 브라우저 푸시 서비스(구글·모질라·마이크로소프트·애플)의 HTTPS 주소인지 봅니다. 화면이 보내온 구독을 저장할 때 확인하면,
+     * 누가 지어낸 주소(내부망 등)로 서버가 요청을 보내지 않습니다.
+     *
+     * @param endpoint 구독 주소({@code subscription.endpoint}), null 허용
+     * @return 알려진 푸시 서비스면 true
+     */
+    public static boolean isKnownPushService(String endpoint) {
+        if (endpoint == null) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = URI.create(endpoint);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null
+                || uri.getPort() != -1 && uri.getPort() != 443) {
+            return false;
+        }
+        var host = uri.getHost().toLowerCase(Locale.ROOT);
+        return PUSH_SERVICE_HOSTS.stream().anyMatch(known -> host.equals(known) || host.endsWith("." + known));
     }
 
     /**
@@ -140,6 +184,10 @@ public final class S2WebPushSender {
      * @return 결과
      */
     public Result send(String endpoint, String p256dh, String auth, byte[] payload, Duration ttl) {
+        if (knownServicesOnly && !isKnownPushService(endpoint)) {
+            logger.warn("Web push refused: the endpoint is not a known browser push service");
+            return Result.FAILED;
+        }
         try {
             URI uri = URI.create(endpoint);
             String audience = uri.getScheme() + "://" + uri.getRawAuthority();

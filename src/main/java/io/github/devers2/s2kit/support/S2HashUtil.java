@@ -59,8 +59,8 @@ public class S2HashUtil {
 
     /** Prefix of the current password hash format | 현재 비밀번호 해시 형식의 접두사 */
     public static final String FORMAT_PREFIX = "s2v2:";
-    /** PBKDF2 iterations for new hashes (OWASP: PBKDF2-HMAC-SHA256 ≥ 310,000) | 새 해시의 반복 횟수 */
-    private static final int ITERATION_COUNT = 310_000;
+    /** PBKDF2 iterations for new hashes (OWASP: PBKDF2-HMAC-SHA256 ≥ 600,000) | 새 해시의 반복 횟수 */
+    private static final int ITERATION_COUNT = 600_000;
     /** Iterations of the 1.x format | 1.x 형식의 반복 횟수 */
     private static final int LEGACY_ITERATION_COUNT = 65536;
     /** Upper bound for the iteration count read from a stored hash | 저장된 해시에서 읽는 반복 횟수 상한 */

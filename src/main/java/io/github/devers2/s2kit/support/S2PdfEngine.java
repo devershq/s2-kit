@@ -216,12 +216,6 @@ final class S2PdfEngine {
         return configured != null ? configured : SystemFont.FONT;
     }
 
-    /** Image MIME type of a file name, or null when it is not an image | 파일명의 이미지 MIME 타입 (이미지가 아니면 null) */
-    private static String getMimeType(String fileName) {
-        var mime = S2FileUtil.getMimeTypeByExtension(fileName);
-        return mime.startsWith("image/") ? mime : null;
-    }
-
     // ========================================================================
     // PDF 페이지 수 조회 (Page Count)
     // ========================================================================
@@ -1461,12 +1455,6 @@ final class S2PdfEngine {
                                           float rotationDegrees, boolean pivotCenter, float strokeWidth,
                                           Color color) throws IOException {
         renderRotatedText(contentStream, font, fontSize, text, x, y, textWidth, textHeight, rotationDegrees, pivotCenter, strokeWidth, color, TextAlign.LEFT);
-    }
-
-    private static void renderRotatedText(PDPageContentStream contentStream, PDFont font, float fontSize,
-                                          String text, float x, float y, float textWidth, float textHeight,
-                                          float rotationDegrees, boolean pivotCenter) throws IOException {
-        renderRotatedText(contentStream, font, fontSize, text, x, y, textWidth, textHeight, rotationDegrees, pivotCenter, 0f, null, TextAlign.LEFT);
     }
 
 

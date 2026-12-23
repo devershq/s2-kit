@@ -60,7 +60,7 @@ public class SpringSftpConfig {
     private static final int HEARTBEAT_REPLY_WAIT_SECONDS = 30;
     /* 연결 유지 확인에 연달아 응답이 없으면 연결을 끊는 횟수 */
     private static final int HEARTBEAT_NO_REPLY_MAX = 3;
-    /* 반납되지 않은(대여 상태로 방치된) 세션 강제 회수 시간 (분) */
+    /* 반납되지 않은(대여 상태로 방치된) 세션 강제 회수 시간 (분). 마지막으로 전송이 진행된 때부터 잰다 */
     private static final int ABANDONED_TIMEOUT_MINUTES = 35;
 
     @Value("${sftp.host}")
@@ -277,6 +277,7 @@ public class SpringSftpConfig {
         abandoned.setRemoveAbandonedOnMaintenance(true);
         abandoned.setRemoveAbandonedTimeout(Duration.ofMinutes(ABANDONED_TIMEOUT_MINUTES));
         abandoned.setLogAbandoned(true);
+        abandoned.setUseUsageTracking(true); // 전송 중에 pool.use() 로 알리면 오래 걸리는 전송을 방치된 것으로 보지 않는다
         pool.setAbandonedConfig(abandoned);
 
         // 최소 유휴 세션(min-idle)만큼 미리 연결해 둔다 (그대로 두면 첫 풀 정비 때(약 1분 뒤)에야 채워짐). 백그라운드에서 하므로

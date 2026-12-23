@@ -225,6 +225,15 @@ public class S2SearchVO extends S2DefaultVO {
         return pageUnit;
     }
 
+    /**
+     * 페이지당 레코드 개수를 정한다. 1보다 작으면 1로 바꾼다.
+     * <p>
+     * 상한은 두지 않는다(엑셀 내려받기처럼 한 번에 많이 읽는 화면이 있음). 요청 값을 그대로 묶는 화면은 컨트롤러에서 상한을 확인해야
+     * 큰 값({@code pageUnit=1000000})으로 전체를 읽는 요청을 막을 수 있다.
+     * </p>
+     *
+     * @param pageUnit 페이지당 레코드 개수
+     */
     public void setPageUnit(int pageUnit) {
         this.pageUnit = Math.max(1, pageUnit);
     }
