@@ -363,4 +363,32 @@ class S2SupportFixesTest {
             assertEquals(300, ImageIO.read(image).getWidth(), "ordinary pages keep the requested resolution");
         }
     }
+
+    // 휴대폰 사진의 회전 정보(EXIF)를 무시해 옆으로 누운 채로 그렸다.
+    @Test
+    void drawCoverTurnsPhotosUpright() throws IOException {
+        var photo = new BufferedImage(80, 40, BufferedImage.TYPE_INT_RGB); // 왼쪽 빨강, 오른쪽 파랑
+        for (int i = 0; i < 80 * 40; i++) {
+            photo.setRGB(i % 80, i / 80, i % 80 < 40 ? 0xff0000 : 0x0000ff);
+        }
+        var out = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(photo, "jpg", out));
+        var jpeg = out.toByteArray();
+        // 방향 6(시계 방향으로 90도 돌려 보기)을 적은 EXIF 조각을 SOI 바로 뒤에 넣는다
+        var exif = java.nio.ByteBuffer.allocate(36).putShort((short) 0xffe1).putShort((short) 34).put("Exif".getBytes(StandardCharsets.US_ASCII))
+                .putShort((short) 0).put("MM".getBytes(StandardCharsets.US_ASCII)).putShort((short) 42).putInt(8).putShort((short) 1)
+                .putShort((short) 0x0112).putShort((short) 3).putInt(1).putShort((short) 6).putShort((short) 0).putInt(0).array();
+        var rotated = new ByteArrayOutputStream();
+        rotated.write(jpeg, 0, 2);
+        rotated.write(exif);
+        rotated.write(jpeg, 2, jpeg.length - 2);
+        assertEquals(6, S2ImageUtil.exifOrientation(rotated.toByteArray()));
+
+        var drawn = ImageIO.read(new java.io.ByteArrayInputStream(
+                S2Canvas.create(40, 80, java.awt.Color.WHITE).drawCover(rotated.toByteArray(), 0, 0, 40, 80).toPng()));
+        var top = new java.awt.Color(drawn.getRGB(20, 10));
+        var bottom = new java.awt.Color(drawn.getRGB(20, 70));
+        assertTrue(top.getRed() > 200 && top.getBlue() < 60, "top " + top);
+        assertTrue(bottom.getBlue() > 200 && bottom.getRed() < 60, "bottom " + bottom);
+    }
 }

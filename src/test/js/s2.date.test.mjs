@@ -113,3 +113,21 @@ test('start and end of units', () => {
   assert.ok(S2Date('2024-02-01').isLeapYear());
   assert.equal(S2Date('2024-02-01').daysInMonth(), 29);
 });
+
+test('add and subtract take numbers given as text', () => {
+  const base = S2Date('2026-03-10', 'YYYY-MM-DD');
+  for (const unit of ['year', 'month', 'day', 'hour', 'minute', 'second']) {
+    assert.equal(base.add('2', unit).format(), base.add(2, unit).format(), unit);
+    assert.equal(base.subtract('2', unit).format(), base.subtract(2, unit).format(), unit);
+  }
+  assert.equal(base.add('abc', 'day').isValid(), false);
+});
+
+test('null is not a date', () => {
+  assert.equal(S2Date(null).isValid(), false);
+  assert.equal(S2Date(null, 'YYYY-MM-DD').isValid(), false);
+  assert.equal(S2Date(null).format('YYYY-MM-DD', 'ko', true), '');
+  assert.equal(S2Date('2026-01-01').isAfter(null), false);
+  assert.equal(S2Date().isValid(), true, 'no argument still means now');
+  assert.equal(S2Date(0).isValid(), true, 'the epoch itself is a date');
+});

@@ -89,6 +89,12 @@ class S2Day {
       this._date = new Date();
       return;
     }
+    if (dateInput === null) {
+      // 값이 없는 날짜(DB 의 null 등). new Date(null) 은 1970-01-01 이 되므로 따로 다룬다
+      this._date = new Date(NaN);
+      this._isValid = false;
+      return;
+    }
 
     // 문자열 처리 로직
     if (typeof dateInput === 'string') {
@@ -273,7 +279,7 @@ class S2Day {
   /**
    * 지정된 값만큼 시간을 더한다.
    *
-   * @param {number} value - 더할 시간 값 (예: 5, 10).
+   * @param {number|string} value - 더할 시간 값 (예: 5, 10). 숫자 글자('5')도 받으며, 숫자가 아니면 유효하지 않은 날짜가 된다.
    * @param {'year' | 'month' | 'day' | 'hour' | 'minute' | 'second'} unit - 시간 단위 (복수형 허용)
    * @returns {S2Date} - 새로운 S2Date 객체 (체이닝)
    *
@@ -283,6 +289,7 @@ class S2Day {
    */
   add(value, unit) {
     const newDate = new Date(this._date); // 불변성 유지를 위해 복사
+    value = Number(value); // 입력칸 값('1')이면 아래 덧셈이 글자 잇기(10 + '1' → '101')가 되므로 숫자로 바꾼다
 
     switch (typeof unit === 'string' ? unit.toLowerCase() : unit) {
       case 'year':
@@ -326,7 +333,7 @@ class S2Day {
 
   /**
    * 지정된 값만큼 시간을 뺀다.
-   * @param {number} value - 뺄 시간 값 (예: 5, 10)
+   * @param {number|string} value - 뺄 시간 값 (예: 5, 10). 숫자 글자('5')도 받는다.
    * @param {'year' | 'month' | 'day' | 'hour' | 'minute' | 'second'} unit - 시간 단위 (복수형 허용)
    * @returns {S2Date} - 새로운 S2Date 객체 (체이닝)
    *

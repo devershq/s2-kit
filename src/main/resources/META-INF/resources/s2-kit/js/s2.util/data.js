@@ -470,6 +470,7 @@ export const dataPart = {
    * 쿼리 문자열(예: 'key1=value1&key2=value2')을 JSON 객체로 변환한다.
    * 쿼리 문자열의 시작에 '?'는 있어도 되고 없어도 된다.
    * 키와 값의 인코딩은 풀어서 돌려준다. '=' 가 없는 키(예: 'key')의 값은 null, 빈 값(예: 'key=')은 빈 문자열이다.
+   * 같은 키가 여러 번 나오면 formDataToJson 처럼 배열로 묶는다.
    *
    * @param {string} paramQueryString - JSON 객체로 변환할 쿼리 문자열.
    * @returns {object} - 쿼리 문자열이 변환된 JSON 객체. 유효하지 않은 입력은 빈 객체({})를 반환한다.
@@ -477,6 +478,7 @@ export const dataPart = {
    * @example
    * S2Util.queryStringToJson('a=1&b=2');      // {a: '1', b: '2'} 반환
    * S2Util.queryStringToJson('?name=%ED%99%8D&key=&flag'); // {name: '홍', key: '', flag: null} 반환
+   * S2Util.queryStringToJson('a=1&a=2');      // {a: ['1', '2']} 반환
    */
   queryStringToJson(paramQueryString) {
     const result = {};
@@ -492,7 +494,13 @@ export const dataPart = {
         const key = S2Util._decodeQueryComponent(
           eqIdx > -1 ? params[idx].substring(0, eqIdx) : params[idx]
         );
-        result[key] = eqIdx > -1 ? S2Util._decodeQueryComponent(params[idx].substring(eqIdx + 1)) : null;
+        const value = eqIdx > -1 ? S2Util._decodeQueryComponent(params[idx].substring(eqIdx + 1)) : null;
+        if (Object.prototype.hasOwnProperty.call(result, key)) {
+          if (!Array.isArray(result[key])) result[key] = [result[key]];
+          result[key].push(value);
+        } else {
+          result[key] = value;
+        }
       }
     }
     return result;

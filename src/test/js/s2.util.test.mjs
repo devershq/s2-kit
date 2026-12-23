@@ -152,3 +152,10 @@ test('fetch reads a status field as the result unless ignoreStatus is given', as
   assert.deepEqual(sent.result, { status: 'ACTIVE' });
   assert.equal(sent.url, '/x?a=1', 'the option itself is not sent');
 });
+
+test('queryStringToJson keeps repeated keys as an array, like formDataToJson', () => {
+  assert.deepEqual(S2Util.queryStringToJson('a=1&b=x&a=2&a='), { a: ['1', '2', ''], b: 'x' });
+  assert.deepEqual(S2Util.queryStringToJson('a&a=1'), { a: [null, '1'] });
+  assert.equal(S2Util.queryStringToJson('constructor=x').constructor, 'x');
+  assert.equal(S2Util.jsonToQueryString(S2Util.queryStringToJson('a=1&a=2')), 'a=1&a=2', 'round trip');
+});

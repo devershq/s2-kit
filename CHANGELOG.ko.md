@@ -95,6 +95,9 @@
 - `SpringSftpFileManagerImpl`: 35분이 넘는 정상 전송이 방치된 세션으로 회수돼 끊기던 문제(이제 마지막으로 진행된 때부터 잰다). `readFile` 은 없는 파일을 JSch·S3 구현처럼 오류 로그 없이 `s2kit.file.notFound` 로 알린다.
 - `S2WebPushSender`: 기본 생성자로 만들면 알려진 브라우저 푸시 서비스로만 보낸다(지어낸 구독 주소로 내부망에 요청을 보내지 않게). 구독을 저장할 때 쓰는 `isKnownPushService(endpoint)` 추가.
 - `S2HashUtil.hash`·`S2EncryptionUtil.encrypt(…, 비밀번호)`: PBKDF2 반복 횟수를 OWASP 권고인 600,000 회로 올림(전에는 310,000·65,536 회). 전에 만든 값도 그대로 검증·복호화되며, `needsRehash` 가 예전 해시에 `true` 를 돌려준다.
+- `S2Date`: `add('1', 'day')` 처럼 숫자를 글자로 넘기면 날짜가 틀리던 문제. `S2Date(null)` 은 1970-01-01 이 아니라 유효하지 않은 날짜다(`S2Date()` 는 그대로 현재 시각).
+- `S2Util.queryStringToJson`: 같은 키가 여러 번 나오면 마지막 값만 남던 문제 — `formDataToJson` 처럼 배열로 묶는다.
+- `S2Canvas.drawCover(byte[], …)`: 휴대폰 사진을 EXIF 방향대로 바로 세워 그린다.
 
 ### 제거
 

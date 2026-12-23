@@ -28,7 +28,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -145,10 +144,10 @@ public final class S2Canvas {
 
     /**
      * Draws an image scaled to cover the box (keeping its ratio, cropping the overflow evenly), like CSS
-     * {@code object-fit: cover}. Unreadable images are skipped.
+     * {@code object-fit: cover}. Photos are turned upright per their EXIF orientation. Unreadable images are skipped.
      * <p>
-     * <b>[한국어 설명]</b> 비율을 지킨 채 상자를 꽉 채우도록(넘치는 쪽은 가운데 기준으로 잘라) 그립니다 — CSS {@code object-fit: cover}. 읽을 수 없는 이미지는
-     * 건너뜁니다.
+     * <b>[한국어 설명]</b> 비율을 지킨 채 상자를 꽉 채우도록(넘치는 쪽은 가운데 기준으로 잘라) 그립니다 — CSS {@code object-fit: cover}. 휴대폰 사진은
+     * EXIF 방향대로 바로 세웁니다. 읽을 수 없는 이미지는 건너뜁니다.
      * </p>
      *
      * @param imageBytes Image bytes (null skips) | 이미지 바이트(null 이면 건너뜀)
@@ -159,7 +158,7 @@ public final class S2Canvas {
         }
         try {
             // 풀기 전에 선언된 크기부터 본다: 작은 파일이 거대한 크기로 메모리를 쓰지 못하게 (못 읽거나 너무 크면 IOException)
-            return drawCover(S2ImageUtil.readImage(new ByteArrayInputStream(imageBytes)), x, y, width, height);
+            return drawCover(S2ImageUtil.readUpright(imageBytes), x, y, width, height);
         } catch (IOException e) {
             return this;
         }

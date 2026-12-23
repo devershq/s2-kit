@@ -154,7 +154,7 @@ public class S2ImageUtil {
         Objects.requireNonNull(imageInputStream, "imageInputStream");
         try {
             var bytes = S2StreamUtil.streamToByteArray(imageInputStream, false);
-            var image = applyOrientation(readImage(new ByteArrayInputStream(bytes)), exifOrientation(bytes));
+            var image = readUpright(bytes);
             return resize(image, maxWidth, maxHeight, isFixedRate);
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot resize the image", e);
@@ -574,11 +574,16 @@ public class S2ImageUtil {
     /** Reads and turns upright per EXIF, since re-encoding drops the tag | 읽고 EXIF 대로 바로 세움 (다시 쓰면 태그가 사라지므로) */
     private static BufferedImage readImage(Path file) throws IOException {
         var bytes = Files.readAllBytes(file);
+        return readUpright(bytes);
+    }
+
+    /** Reads an image turned upright per its EXIF orientation | EXIF 방향대로 바로 세워 읽음 */
+    static BufferedImage readUpright(byte[] bytes) throws IOException {
         return applyOrientation(readImage(new ByteArrayInputStream(bytes)), exifOrientation(bytes));
     }
 
     /** Reads the declared size first and refuses huge images before decoding | 선언된 크기를 먼저 읽어 거대한 이미지는 디코딩 전에 거부 */
-    static BufferedImage readImage(InputStream in) throws IOException {
+    private static BufferedImage readImage(InputStream in) throws IOException {
         try (var imageInput = ImageIO.createImageInputStream(in)) {
             var readers = imageInput == null ? null : ImageIO.getImageReaders(imageInput);
             if (readers == null || !readers.hasNext()) {
