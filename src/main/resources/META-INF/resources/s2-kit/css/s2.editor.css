@@ -40,12 +40,15 @@
   z-index: 1;
   display: flex;
   flex-wrap: nowrap;
-  gap: 2px;
   padding: 0.25rem;
   overflow-x: auto;
   border-bottom: 1px solid var(--s2-editor-line);
   background: var(--s2-editor-bg);
   border-radius: var(--s2-editor-radius) var(--s2-editor-radius) 0 0;
+}
+/* flex 의 gap 은 크롬 84·사파리 14.1 부터라 margin 으로 띄운다 */
+.s2-editor-toolbar > * + * {
+  margin-left: 2px;
 }
 .s2-editor-btn {
   display: inline-flex;

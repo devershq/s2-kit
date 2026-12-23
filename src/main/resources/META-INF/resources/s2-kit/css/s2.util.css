@@ -175,13 +175,13 @@ html {
 
 /* 제목 없는 한 줄(showToast 의 title: false) — 본문이 머리줄 자리에 들어가고 × 가 옆에 */
 .s2-toast.s2-toast--plain .flex-sty04 {
-  gap: 0.625rem;
   padding: 0.75rem 0.875rem 0.75rem 1rem;
   background: transparent;
   border-bottom: 0;
 }
 
 .s2-toast.s2-toast--plain .toast-message {
+  margin-right: 0.625rem; /* × 와의 사이 — flex 의 gap 은 크롬 84·사파리 14.1 부터 */
   font-size: 0.84375rem;
   color: #374151;
   line-height: 1.5;
@@ -417,8 +417,13 @@ html {
   display: flex;
   flex-wrap: wrap; /* 상자가 좁으면 버튼을 두 줄로 */
   justify-content: center;
-  gap: 0.5rem;
-  margin-top: 0.25rem;
+  margin: -0.25rem; /* 버튼의 바깥 여백만큼 되돌린다 */
+}
+
+/* 버튼 사이(두 줄이 되면 위아래도) 0.5rem — flex 의 gap 은 크롬 84·사파리 14.1 부터라 margin 으로 띄운다 */
+#confirm-button1,
+#confirm-button2 {
+  margin: 0.25rem;
 }
 
 #confirm-button1 {

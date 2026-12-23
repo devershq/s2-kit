@@ -233,7 +233,7 @@ export class S2Editor {
 
   destroy() {
     this.editor.destroy();
-    this.host.replaceChildren();
+    this.host.textContent = ''; // replaceChildren() 은 크롬 86·사파리 14 부터
     this.host.classList.remove('s2-editor');
   }
 

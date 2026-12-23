@@ -558,6 +558,7 @@ else if (result !== 'prompt') showHowToAllow(result);  // 'denied'·'needs-insta
 
 프런트 스크립트(`/s2-kit/js/*.js`)는 **ES2020** 으로 작성한 ES 모듈이므로 `<script type="module">`(또는 `import`)로 불러옵니다.
 지원 브라우저: Chrome·Edge 80 이상, Firefox 74 이상, Safari 13.1 이상(iOS 13.4 이상). Internet Explorer 는 지원하지 않습니다.
+하한보다 구형이면 문법을 읽지 못해 스크립트가 실행되지 않습니다. 웹 푸시는 iOS 16.4 이상(홈 화면에 추가한 앱)에서 됩니다.
 `./gradlew check` 때 `node --test`(`src/test/js`)로 함께 확인합니다.
 
 ---
