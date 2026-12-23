@@ -19,6 +19,7 @@
  * For more information, please see the LICENSE file in the root directory.
  */
 import { S2Util } from '../s2.util.js';
+import { floatOnTop, stopFloating } from './top-layer.js';
 
 /*
  * s2.util.js 의 내부 조각 — 알림창·확인창·모달·토스트.
@@ -26,13 +27,8 @@ import { S2Util } from '../s2.util.js';
  * S2Util 은 함수가 불릴 때만 쓴다: 이 파일이 실행되는 시점에는 아직 만들어지지 않았다.
  */
 
-/** 토스트마다 창 열림·닫힘을 지켜보는 MutationObserver(S2Util._placeToast) — 토스트를 지울 때(hideToast) 끊는다 */
-const TOAST_OBSERVERS = new WeakMap();
 /** 토스트에서 포인터·포커스가 벗어난 뒤 다시 기다리는 최소 시간(밀리초) — 남은 시간이 거의 없어도 바로 사라지지 않게 */
 const TOAST_RESUME_MIN_MS = 1500;
-/** 떠 있는 알림·확인 창(연 차례대로, 마지막이 맨 위)과, 그동안 모달 dialog 의 열림·닫힘·지워짐을 지켜보는 MutationObserver(S2Util._placeDialog) */
-const OPEN_DIALOGS = [];
-let dialogObserver = null;
 
 export const dialogPart = {
   /**
@@ -64,7 +60,7 @@ export const dialogPart = {
    * @param {HTMLElement} el - 지울 창(#alert·#confirm)
    */
   _dismissDialog(el) {
-    S2Util._forgetDialog(el);
+    stopFloating(el);
     if (typeof getComputedStyle !== 'function' || !el.classList) {
       el.remove();
       return;
@@ -93,73 +89,41 @@ export const dialogPart = {
    * 떠 있는 동안 dialog 가 열리거나 닫히거나 지워지면 따라 옮긴다(함께 사라져 답을 못 받는 일이 없게).
    *
    * @param {HTMLElement} el - 붙일 창(#alert·#confirm)
+   * @param {function} onLost - 페이지가 창을 직접 지웠을 때 — 기다리는 쪽(await)이 멈춰 있지 않게 답을 준다
    * @returns {void}
    */
-  _placeDialog(el) {
-    S2Util._rehostDialogs(); // 먼저 뜬 창이 아직 다른 곳에 있으면 같은 곳으로 모은다 — 문서 순서가 곧 위아래 순서(_isTopDialog)
-    (S2Util._topModalDialog() || document.body).appendChild(el);
-    OPEN_DIALOGS.push(el);
-    if (!dialogObserver && typeof MutationObserver === 'function') {
-      dialogObserver = new MutationObserver((records) => {
-        // 요소가 붙고 지워지는 알림은 잦으므로, 떠 있는 창이 dialog 와 함께 떨어져 나갔을 때만 다룬다
-        if (records.some((record) => record.type === 'attributes') || OPEN_DIALOGS.some((open) => !open.isConnected)) {
-          S2Util._rehostDialogs();
-        }
-      });
-      dialogObserver.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['open'],
-        childList: true,
-        subtree: true
-      });
-    }
-  },
-
-  /**
-   * @private
-   * 떠 있는 알림·확인 창을 지금의 맨 위 모달 dialog(없으면 body)로 차례를 지켜 옮긴다. 옮겼으면 맨 위 창의 확인 버튼에 포커스를 준다.
-   *
-   * @returns {void}
-   */
-  _rehostDialogs() {
-    if (OPEN_DIALOGS.length === 0) {
-      return;
-    }
-    const host = S2Util._topModalDialog() || document.body;
-    let moved = false;
-    OPEN_DIALOGS.slice().forEach((el) => {
-      if (!el.parentNode) {
-        S2Util._forgetDialog(el); // 페이지가 이 창만 직접 지웠다
-      } else if (el.parentNode !== host) {
+  _placeDialog(el, onLost) {
+    floatOnTop(el, {
+      onLost,
+      onMove: () => {
         // 나타나는 움직임을 다시 하지 않게
         el.style.animation = 'none';
-        if (el.firstElementChild) {
-          el.firstElementChild.style.animation = 'none';
+        el.firstElementChild.style.animation = 'none';
+        if (S2Util._isTopDialog(el)) {
+          el.querySelector('#alert-button, #confirm-button2').focus();
         }
-        host.appendChild(el);
-        moved = true;
       }
     });
-    if (moved) {
-      OPEN_DIALOGS[OPEN_DIALOGS.length - 1].querySelector('#alert-button, #confirm-button2')?.focus();
-    }
   },
 
   /**
    * @private
-   * 닫힌 알림·확인 창을 목록에서 빼고, 남은 창이 없으면 지켜보기를 끝낸다.
+   * Tab 이 창 밖으로 나가지 않게 한다 — 가려진 뒤 화면의 입력칸·버튼에 포커스가 가지 않도록 마지막 다음은 처음으로 돌린다.
    *
-   * @param {HTMLElement} el - 닫힌 창
+   * @param {KeyboardEvent} event - Tab 의 keydown
+   * @param {HTMLElement} el - 맨 위 창(#alert·#confirm)
    * @returns {void}
    */
-  _forgetDialog(el) {
-    const index = OPEN_DIALOGS.indexOf(el);
-    if (index > -1) {
-      OPEN_DIALOGS.splice(index, 1);
-    }
-    if (OPEN_DIALOGS.length === 0 && dialogObserver) {
-      dialogObserver.disconnect();
-      dialogObserver = null;
+  _keepTabInside(event, el) {
+    const items = Array.prototype.filter.call(
+      el.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'),
+      (item) => !item.disabled && item.tabIndex >= 0
+    );
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!items.includes(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
     }
   },
 
@@ -188,14 +152,14 @@ export const dialogPart = {
       alertButton.textContent = '확인';
 
       let settled = false;
-      const closeAlert = () => {
+      const closeAlert = (pressed) => {
         if (settled) {
           return;
         }
         settled = true;
         document.removeEventListener('keydown', handleAlertKeydown, true);
         S2Util._dismissDialog(alertDiv);
-        if (typeof callback === 'function') {
+        if (pressed && typeof callback === 'function') {
           callback();
         }
         resolve();
@@ -203,17 +167,21 @@ export const dialogPart = {
 
       const handleAlertKeydown = (event) => {
         // 여러 창이 겹쳐 있으면 맨 위 창만 처리한다 (먼저 등록된 아래 창이 키를 가로채 닫히지 않도록)
-        if ((event.key !== 'Enter' && event.key !== 'Escape') || !S2Util._isTopDialog(alertDiv)) {
+        if (!['Enter', 'Escape', 'Tab'].includes(event.key) || !S2Util._isTopDialog(alertDiv)) {
+          return;
+        }
+        if (event.key === 'Tab') {
+          S2Util._keepTabInside(event, alertDiv);
           return;
         }
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
-        closeAlert();
+        closeAlert(true);
       };
 
       alertButton.addEventListener('click', function () {
-        closeAlert();
+        closeAlert(true);
       });
 
       alertTitle.appendChild(span);
@@ -222,7 +190,7 @@ export const dialogPart = {
       alertElement.appendChild(alertWrapper);
       alertDiv.appendChild(alertElement);
 
-      S2Util._placeDialog(alertDiv);
+      S2Util._placeDialog(alertDiv, () => closeAlert(false));
       document.addEventListener('keydown', handleAlertKeydown, true);
       alertButton.focus();
     });
@@ -339,13 +307,17 @@ export const dialogPart = {
 
       const handleConfirmKeydown = (event) => {
         // 여러 창이 겹쳐 있으면 맨 위 창만 처리한다 (먼저 등록된 아래 창이 키를 가로채 닫히지 않도록)
-        if ((event.key !== 'Enter' && event.key !== 'Escape') || !S2Util._isTopDialog(confirmDiv)) {
+        if (!['Enter', 'Escape', 'Tab'].includes(event.key) || !S2Util._isTopDialog(confirmDiv)) {
+          return;
+        }
+        if (event.key === 'Tab') {
+          S2Util._keepTabInside(event, confirmDiv);
           return;
         }
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
-        closeConfirm(event.key === 'Enter');
+        closeConfirm(event.key === 'Enter' && document.activeElement !== confirmButton1); // 취소에 포커스를 두고 누른 Enter 는 취소
       };
 
       confirmButton1.addEventListener('click', function () {
@@ -367,7 +339,7 @@ export const dialogPart = {
       innerDiv.appendChild(confirmWrapper);
       confirmDiv.appendChild(innerDiv);
 
-      S2Util._placeDialog(confirmDiv);
+      S2Util._placeDialog(confirmDiv, () => closeConfirm(false));
       document.addEventListener('keydown', handleConfirmKeydown, true);
       confirmButton2.focus();
     });
@@ -646,53 +618,11 @@ export const dialogPart = {
    * @returns {void}
    */
   _placeToast(toastElement) {
-    (S2Util._topModalDialog() || document.body).appendChild(toastElement);
-    const observer = new MutationObserver(() => {
-      if (!toastElement.isConnected) {
-        S2Util._unwatchToast(toastElement);
-        return;
-      }
-      const host = S2Util._topModalDialog() || document.body;
-      if (toastElement.parentNode !== host) {
+    floatOnTop(toastElement, {
+      onMove: () => {
         toastElement.style.animation = 'none';
-        host.appendChild(toastElement);
       }
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['open'], subtree: true });
-    TOAST_OBSERVERS.set(toastElement, observer);
-  },
-  /**
-   * 토스트의 창 지켜보기를 끊는다(사라지기 시작하면 더 옮길 일이 없다).
-   *
-   * @param {HTMLElement} toastElement - 토스트 요소
-   * @returns {void}
-   */
-  _unwatchToast(toastElement) {
-    const observer = TOAST_OBSERVERS.get(toastElement);
-    if (observer) {
-      observer.disconnect();
-      TOAST_OBSERVERS.delete(toastElement);
-    }
-  },
-  /**
-   * 맨 위 모달 dialog(없으면 null). 맨 위는 나중에 연 창인데 그 순서는 문서에서 알 수 없어서, 포커스가 들어 있는 모달 dialog 를 먼저 고른다
-   * (showModal 은 포커스를 그 창 안으로 옮기고, 아래 창은 누를 수 없게 막힌다). 그런 창이 없으면 문서에서 마지막 모달 dialog.
-   * `:modal` 을 모르는 브라우저(사파리 15.5 이하)는 열린 dialog 를 모달로 본다.
-   *
-   * @returns {HTMLDialogElement|null}
-   */
-  _topModalDialog() {
-    const isModal = (dialog) => {
-      try {
-        return dialog.matches(':modal');
-      } catch (e) {
-        return true;
-      }
-    };
-    const modals = Array.prototype.filter.call(document.querySelectorAll('dialog[open]'), isModal);
-    const active = document.activeElement;
-    const focused = active ? modals.find((dialog) => dialog.contains(active)) : null;
-    return focused || modals[modals.length - 1] || null;
   },
   /**
    * 지정된 ID를 가진 토스트 알림 또는 모든 토스트 알림을 화면에서 숨기고 DOM에서 제거한다.
@@ -713,7 +643,7 @@ export const dialogPart = {
     if (toastList) {
       for (const toast of toastList) {
         if (toast && (!toastId || toast.id === toastId)) {
-          S2Util._unwatchToast(toast);
+          stopFloating(toast); // 사라지기 시작하면 더 옮길 일이 없다
           toast.classList.add('fade-out');
           toast.addEventListener(
             'transitionend',

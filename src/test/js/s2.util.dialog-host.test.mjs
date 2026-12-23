@@ -21,6 +21,8 @@ class FakeNode {
   focus() { document.activeElement = this; }
   matches(selector) { return selector === ':modal'; }
   all(test) { return this.children.flatMap((c) => (c instanceof FakeNode ? [...(test(c) ? [c] : []), ...c.all(test)] : [])); }
+  querySelectorAll() { return this.all((n) => n.tagName === 'button'); }
+  get tabIndex() { return this.tagName === 'button' ? 0 : -1; }
   querySelector(selector) { return this.all((n) => selector.split(', ').includes(`#${n.id}`))[0] || null; }
 }
 root = new FakeNode('html');
@@ -50,9 +52,9 @@ globalThis.document = {
 const { S2Util } = await import('../../main/resources/META-INF/resources/s2-kit/js/s2.util.js');
 
 const byId = (id) => root.all((n) => n.id === id)[0];
-const press = (key) => {
+const press = (key, shiftKey = false) => {
   let stopped = false;
-  const event = { key, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { stopped = true; } };
+  const event = { key, shiftKey, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() { stopped = true; } };
   for (const handler of [...keyHandlers]) { if (!stopped) handler(event); }
   return stopped;
 };
@@ -115,10 +117,41 @@ test('windows keep their order when a dialog opens between them', async () => {
   dialog.remove();
 });
 
-test('a confirm thrown away by the page does not take Enter as yes', () => {
-  let answer = 'none';
-  S2Util.confirm('a').then((value) => { answer = value; });
+test('Tab stays inside the confirm', async () => {
+  const outside = body.appendChild(new FakeNode('button'));
+  const result = S2Util.confirm('a');
+  const focused = () => document.activeElement.id; // 요소째 비교하면 실패할 때 가짜 DOM 전체를 찍느라 멈춘다
+  press('Tab');
+  assert.equal(focused(), 'confirm-button1', 'after the last button comes the first');
+  press('Tab', true);
+  assert.equal(focused(), 'confirm-button2', 'and backwards');
+  outside.focus();
+  press('Tab');
+  assert.equal(focused(), 'confirm-button1', 'focus lost to the page comes back');
+  byId('confirm-button1').handlers.click();
+  await result;
+  outside.remove();
+});
+
+test('Enter on the cancel button cancels', async () => {
+  const result = S2Util.confirm('a');
+  byId('confirm-button1').focus();
+  press('Enter');
+  assert.equal(await result, false);
+});
+
+test('windows thrown away by the page do not take Enter as yes and still answer', async () => {
+  let called = false;
+  const confirm = S2Util.confirm('a', () => { called = true; });
   byId('confirm').remove();
   assert.equal(press('Enter'), false);
-  assert.equal(answer, 'none');
+  notify('childList');
+  assert.equal(await confirm, false);
+  const alert = S2Util.alert('b', () => { called = true; });
+  byId('alert').remove();
+  notify('childList');
+  await alert;
+  assert.equal(called, false, 'callbacks are for pressed buttons only');
+  assert.equal(keyHandlers.size, 0);
+  assert.equal(watching(), false);
 });

@@ -30,3 +30,11 @@ test('reduced motion turns the alert box animation off', () => {
   assert.ok(animated > 0 && reduced > animated);
   assert.match(util.slice(reduced), /#confirm\.s2 > div[\s\S]*?animation: none/);
 });
+
+test('reduced motion stops the moving loading shapes but keeps them visible', () => {
+  const css = read('s2.loading.css');
+  const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.ok(css.lastIndexOf('animation: hex4') < css.length - reduced.length, 'comes after the rules it overrides');
+  for (const hex of ['hex1', 'hex2', 'hex3', 'hex4']) assert.match(reduced, new RegExp(`\\.hexagon\\.${hex}\\b`));
+  assert.match(reduced, /animation: none;\s*opacity: 1;/);
+});

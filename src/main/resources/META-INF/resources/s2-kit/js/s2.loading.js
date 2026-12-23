@@ -19,51 +19,41 @@
  * For more information, please see the LICENSE file in the root directory.
  */
 import { S2Util } from './s2.util.js';
+import { floatHost, floatOnTop, stopFloating } from './s2.util/top-layer.js';
 
 let g_interval;
 // 현재 로딩 오버레이를 요청 중인 토큰(S2Util.uuid()) 집합. 여러 요청(예: 동시 fetch)이 겹쳐도
 // 모든 토큰이 제거되어야 오버레이가 사라진다. 단순 카운트가 아니라 토큰 단위로 관리하므로,
 // 서로 관련 없는 호출이 우연히 hide()를 한 번 더/덜 호출하더라도 다른 요청의 상태를 침범하지 않는다.
 const g_activeLoadingTokens = new Set();
-// 떠 있는 오버레이와, 그동안 모달 dialog 의 열림·닫힘·지워짐을 지켜보는 MutationObserver
+// 떠 있는 오버레이
 let g_overlay = null;
-let g_dialogObserver = null;
 
 /**
- * 오버레이를 붙일 곳. 모달 `<dialog>` 는 맨 위 층에 떠서 밖에 있는 오버레이로는 z-index 와 상관없이 덮을 수 없으므로(요청 중에도 버튼이 다시 눌림)
- * 열려 있으면 그 안에 붙인다.
+ * 로딩에 덮인 요소가 키보드로도 눌리지 않게 한다(마우스·터치는 오버레이가 막는다) — 같은 요청이 두 번 가지 않도록.
+ * 키보드로 누른 버튼·링크(detail 이 0 인 click)와 입력칸의 Enter(폼 전송)만 막고, 글자 입력·포커스 이동과 코드가 부른 click() 은 그대로 둔다.
+ * 알림 창처럼 로딩보다 위에 보이는 요소는 막지 않는다.
  * @private
- * @returns {HTMLElement}
+ * @param {Event} event
  */
-const overlayHost = () => S2Util._topModalDialog() || document.body;
-
-/**
- * 오버레이가 떠 있는 동안 dialog 가 열리거나 닫히거나 지워지면 지금의 맨 위 dialog(없으면 body)로 옮긴다.
- * @private
- */
-const watchDialogs = () => {
-  if (g_dialogObserver || typeof MutationObserver !== 'function') {
+const blockCoveredKeys = (event) => {
+  const { target } = event;
+  const byKey =
+    event.type === 'click'
+      ? event.detail === 0
+      : event.key === 'Enter' && !event.isComposing && target.tagName === 'INPUT'; // 한글 조합을 끝내는 Enter 는 전송이 아니다
+  if (!event.isTrusted || !byKey) {
     return;
   }
-  g_dialogObserver = new MutationObserver((records) => {
-    // 부모가 없으면 페이지가 오버레이만 직접 지운 것이다
-    if (!g_overlay || !g_overlay.parentNode) {
-      return;
-    }
-    // 요소가 붙고 지워지는 알림은 잦으므로, 오버레이가 dialog 와 함께 떨어져 나갔을 때만 다룬다
-    if (records.some((record) => record.type === 'attributes') || !g_overlay.isConnected) {
-      const host = overlayHost();
-      if (g_overlay.parentNode !== host) {
-        host.appendChild(g_overlay);
-      }
-    }
-  });
-  g_dialogObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['open'],
-    childList: true,
-    subtree: true
-  });
+  const rect = target.getBoundingClientRect();
+  const visible = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  if (visible && !visible.closest('.s2-loading-overlay')) {
+    return;
+  }
+  event.preventDefault();
+  if (event.type === 'click') {
+    event.stopImmediatePropagation();
+  }
 };
 
 /**
@@ -79,11 +69,10 @@ const removeLoadingOverlay = () => {
   if (loadingOverlay) {
     loadingOverlay.remove();
   }
+  stopFloating(g_overlay);
   g_overlay = null;
-  if (g_dialogObserver) {
-    g_dialogObserver.disconnect();
-    g_dialogObserver = null;
-  }
+  document.removeEventListener('click', blockCoveredKeys, true);
+  document.removeEventListener('keydown', blockCoveredKeys, true);
 };
 
 /**
@@ -191,16 +180,18 @@ export const showS2Loading = (options) => {
         </div>
     `;
 
-    S2Util.replaceChildren(overlayHost(), loadingHtml, {
+    S2Util.replaceChildren(floatHost(), loadingHtml, {
       isAppend: true,
       onNodeReady: (node) => {
         g_overlay = node;
+        floatOnTop(node); // 열린 모달 dialog 도 덮게 그 안에 붙이고, dialog 가 열리고 닫히면 따라 옮긴다
         if (options && (options.showOverlay || options.showProgress)) {
           node.classList.add('background');
         }
       }
     });
-    watchDialogs();
+    document.addEventListener('click', blockCoveredKeys, true);
+    document.addEventListener('keydown', blockCoveredKeys, true);
 
     if (options && options.showProgress) {
       setProgressBar(0);

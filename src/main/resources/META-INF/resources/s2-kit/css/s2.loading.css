@@ -267,6 +267,43 @@
   }
 }
 
+/* "움직임 줄이기" 설정: 도형은 한곳에 모인 모양으로 멈추고 천천히 흐려졌다 돌아오기만 한다(멈춘 화면으로 보이지 않게). 위 규칙들과 우선순위가 같으므로 반드시 그 뒤에 둔다 */
+@keyframes s2-loading-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s2-loading-overlay .hexagon-wrap {
+    animation: s2-loading-pulse 3s ease-in-out infinite;
+  }
+
+  .s2-loading-overlay .loader-container .hexagon.hex1,
+  .s2-loading-overlay .loader-container .hexagon.hex2,
+  .s2-loading-overlay .loader-container .hexagon.hex3,
+  .s2-loading-overlay .loader-container .hexagon.hex4 {
+    animation: none;
+    opacity: 1;
+  }
+
+  .s2-loading-overlay .loader-container .hexagon.hex1 {
+    transform: translateY(1.25rem);
+  }
+
+  .s2-loading-overlay .loader-container .hexagon.hex2 {
+    transform: translateX(0.8125rem) rotate(60deg);
+  }
+
+  .s2-loading-overlay .loader-container .hexagon.hex3 {
+    transform: translateX(-0.8125rem) rotate(-120deg);
+  }
+
+  .s2-loading-overlay .loader-container .hexagon.hex4 {
+    transform: translateY(-1.25rem);
+  }
+}
+
 .s2-loading-overlay .loader-container .progress-wrap {
   position: relative;
   width: 15.625rem;

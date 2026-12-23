@@ -39,7 +39,7 @@ globalThis.MutationObserver = class {
   disconnect() { this.target = null; }
 };
 /** open 속성이 바뀌었다고 문서를 지켜보는 observer 에 알린다 */
-const notify = () => observers.filter((o) => o.target === root).forEach((o) => o.callback([]));
+const notify = () => observers.filter((o) => o.target === root).forEach((o) => o.callback([{ type: 'attributes' }]));
 /** dialog 를 닫는다(open 속성을 뺌) */
 const close = (dialog) => { dialog.removeAttribute('open'); notify(); };
 /** 모달 dialog 를 새로 연다 */
@@ -65,7 +65,12 @@ globalThis.document = {
 
 const { S2Util } = await import('../../main/resources/META-INF/resources/s2-kit/js/s2.util.js');
 
-const reset = (list) => { body.children = []; dialogs = list; observers.length = 0; toasts = []; document.activeElement = null; };
+/** 붙어 있던 토스트를 페이지가 지운 것처럼 떼어 내고(지켜보기도 끝남) 새로 시작한다 */
+const reset = (list) => {
+  [body, ...dialogs].flatMap((n) => n.children).forEach((c) => { c.parentNode = null; });
+  notify();
+  body.children = []; dialogs = list; observers.length = 0; toasts = []; document.activeElement = null;
+};
 
 test('appends the toast to body when no modal dialog is open', () => {
   reset([new FakeDialog(false)]);
@@ -73,7 +78,7 @@ test('appends the toast to body when no modal dialog is open', () => {
   S2Util._placeToast(toast);
   assert.equal(toast.parentNode, body);
   assert.equal(observers[0].target, root);
-  assert.deepEqual(observers[0].options, { attributes: true, attributeFilter: ['open'], subtree: true });
+  assert.deepEqual(observers[0].options, { attributes: true, attributeFilter: ['open'], childList: true, subtree: true });
 });
 
 test('puts the toast in the last open modal dialog so it shows above the backdrop and stays clickable', () => {

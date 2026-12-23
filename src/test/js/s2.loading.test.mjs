@@ -13,6 +13,8 @@ class FakeNode {
   get isConnected() { return root.contains(this); }
   contains(node) { for (let n = node; n; n = n.parentNode) if (n === this) return true; return false; }
   matches(selector) { return selector === ':modal'; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 10, height: 10 }; }
+  closest(selector) { return selector === '.s2-loading-overlay' && this.tagName === 'overlay' ? this : null; }
   all(test) { return this.children.flatMap((c) => [...(test(c) ? [c] : []), ...c.all(test)]); }
 }
 root = new FakeNode('html');
@@ -24,11 +26,16 @@ globalThis.MutationObserver = class {
   disconnect() { this.target = null; }
 };
 const notify = (type) => observers.filter((o) => o.target).forEach((o) => o.callback([{ type }]));
+const listeners = {};
+let onTop = null;
 const overlays = () => root.all((n) => n.tagName === 'overlay');
 globalThis.document = {
   body,
   documentElement: root,
   activeElement: null,
+  addEventListener: (type, handler) => { listeners[type] = handler; },
+  removeEventListener: (type) => { delete listeners[type]; },
+  elementFromPoint: () => onTop,
   querySelector: (selector) => (selector === '.s2-loading-overlay' ? overlays()[0] || null : null),
   querySelectorAll: (selector) => (selector === 'dialog[open]' ? root.all((n) => n.tagName === 'dialog' && 'open' in n.attrs) : [])
 };
@@ -72,4 +79,26 @@ test('loading stays on the page when its dialog closes or is removed', () => {
   hideS2Loading(token);
   assert.equal(overlays().length, 0);
   closing.remove();
+});
+
+test('keys cannot press what loading covers, but still press what is above it', () => {
+  const button = body.appendChild(new FakeNode('BUTTON'));
+  const input = body.appendChild(new FakeNode('INPUT'));
+  /** 이벤트를 보내 [기본 동작이 막혔나, 페이지의 처리기까지 막혔나] 를 돌려준다 */
+  const fire = (type, target, extra) => {
+    const got = [false, false];
+    listeners[type]?.({ type, target, isTrusted: true, detail: 0, preventDefault() { got[0] = true; }, stopImmediatePropagation() { got[1] = true; }, ...extra });
+    return got;
+  };
+  const token = showS2Loading();
+  [onTop] = overlays();
+  assert.deepEqual(fire('click', button), [true, true], 'Enter or Space on a covered button');
+  assert.deepEqual(fire('keydown', input, { key: 'Enter' }), [true, false], 'Enter that would submit the form');
+  assert.deepEqual(fire('keydown', input, { key: 'a' }), [false, false], 'typing goes on');
+  assert.deepEqual(fire('keydown', input, { key: 'Enter', isComposing: true }), [false, false], 'Enter that ends a Korean composition');
+  assert.deepEqual(fire('click', button, { isTrusted: false }), [false, false], 'click() called by a script');
+  onTop = button;
+  assert.deepEqual(fire('click', button), [false, false], 'a button above loading');
+  hideS2Loading(token);
+  assert.deepEqual(listeners, {}, 'nothing is blocked once loading ends');
 });
