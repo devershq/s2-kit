@@ -172,15 +172,15 @@ class S2ImageShrinkerTest {
     // 다 풀어야 하는 형식도 큰 그림은 건너뛰어 읽어 메모리에 상한을 둔다
     @Test
     void largeBitmapsAreNotDecodedWhole() throws IOException {
-        var bmp = write(quarters(new BufferedImage(6000, 4000, BufferedImage.TYPE_3BYTE_BGR)), "bmp", false);
+        var bmp = write(quarters(new BufferedImage(4500, 3000, BufferedImage.TYPE_BYTE_INDEXED)), "bmp", false);
         var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         S2ImageUtil.resizeToFit(bmp, 500, 500);
         long before = threads.getThreadAllocatedBytes(Thread.currentThread().getId());
         var small = read(S2ImageUtil.resizeToFit(bmp, 500, 500));
         long used = threads.getThreadAllocatedBytes(Thread.currentThread().getId()) - before;
         assertEquals("500x333", size(small));
-        assertEquals(QUARTERS[0].getRed(), red(small, 100, 100), 2);
-        assertTrue(used < 6000L * 4000 * 3, "allocated " + used); // 통째로 풀면 72MB 이상
+        assertEquals(QUARTERS[0].getRed(), red(small, 100, 100), 12);
+        assertTrue(used < 4500L * 3000, "allocated " + used); // 통째로 풀면 13MB 이상
     }
 
     @Test

@@ -422,6 +422,9 @@ subprojects {
     S2BuildUtils.updateReadmeWithVersionAndDependencies(project, "^README(\\..+)?\\.md$")
 }
 
+// 픽셀 상한(1억) 시험은 그림 하나에 400MB 를 써서, 기본 힙(512MB)에서는 다른 시험이 남긴 메모리에 따라 가끔 실패한다
+tasks.withType<Test>().configureEach { maxHeapSize = "1g" }
+
 // --------------------------------------------------------------------------------------
 // 시험 실행 JDK 지정: -Ps2.testJavaVersion=17 이면 컴파일(툴체인 JDK 21, --release 17)은 그대로 두고
 // 시험만 해당 JDK 에서 실행한다 (s2-util 과 같은 방식). CI 의 Java 17 작업이 Java 17 런타임을 실제로 시험하도록 쓴다.
