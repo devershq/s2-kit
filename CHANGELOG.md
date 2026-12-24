@@ -10,6 +10,9 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 
 ### Added
 
+- `FileManager.downloadRemoteFile(…, maxBytes)`: sets the largest size to accept. Use it when the address comes from a user.
+- `S2WebPushSender.close()`: lets go of the HTTP client the sender made. Call it when a web application stops but the JVM keeps running (WAR redeployment); a Spring bean is closed automatically. An `HttpClient` you passed in is left open.
+- `JschSessionFactory.discardSession(session)`: closes a session that stopped answering instead of returning it to the pool.
 - `S2Util.confirm` `danger` option: for an action that cannot be undone (deleting), adds `s2-danger` to the ok button (the default CSS makes it red).
 - `S2Util.alert`/`confirm` close motion: the window gets `.s2-closing` and is removed when the animation the stylesheet gives ends (at once if none; results and callbacks do not wait). The default CSS fades the scrim in and scales the box up slightly on open, and fades out on close (none with reduced motion).
 - `S2Push.ensure`: permission dialog (only when needed, right after the click) → subscribe → `onSubscribe` (save on the server) → resulting state in one call. Turn on only for `'on'`; documents that a blocked permission cannot be asked again by the site.
@@ -100,6 +103,24 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 
 ### Fixed
 
+- ⚠️ `S2SftpFileManagerImpl` (JSch): `*` and `?` in a file name were read as wildcards, which **could read or delete another file** — they are now taken literally.
+- `FileManager.downloadRemoteFile`: a download cut off midway was saved as if complete — it now fails when smaller than the size the server announced, and leaves no file.
+- SFTP connection leaks (`JschSessionFactory`): sessions returned after the pool was rebuilt stayed open; overload alone rebuilt the pool and pushed connections over the limit; closing during a rebuild left the new pool behind.
+- `S2SftpFileManagerImpl`: a session whose server stopped answering went back to the pool, so later requests kept failing — it is now dropped and a new one opened. After a server restart it no longer reconnects every stale session. An existing file is reported as a plain `S2FileExistsException`, like the other managers. The folder memory no longer grows without limit.
+- `SpringSftpFileManagerImpl`: each closed session received from the pool took one of its places for good.
+- `FileManager.writeFile`: the given stream was not closed when the path was invalid or no session was available, and `writeFile(Path, …)` left the local file open on such a failure.
+- `S2AnnotationResolver`: searching without a base class (`Object`) kept the old application in memory on every redeployment. Classes without the annotation are no longer loaded.
+- `S2FileUtil.zipFiles`: a failure left the remaining input streams open. The documentation said the output stream is not closed; it now matches the behavior (it is closed), also for `zipDirectory`.
+- `S2StreamUtil.closeStream`: exceptions other than `IOException` are also only logged — they used to skip the cleanup that follows and could leave temporary files.
+- `S2FileUtil.detectExtension`: a ZIP in memory is judged by its directory only (it was fully inflated, so a small zip bomb used a lot of CPU). Word and Excel 97-2003 files whose text contains "FileHeader" or "Book" are no longer misjudged.
+- `S2MarkupUtil.removeTagContent`: removing an element without a closing tag, such as `img` or `br`, also removed everything after it.
+- `S2QueryStringUtil.getQueryStringParameter`/`queryStringFromEntries`: a `?` inside a value was read as the start of the query (`a=1&b=why?`).
+- `S2ServletUtil.getApplicationRootPath`: a path with spaces or non-ASCII letters came back percent-encoded. `S2PaginationInfo.getTotalPageCount`: gave 0 for no records with one record per page; it is now 1 as in other cases.
+- `S2Util.fetch`: an error in the `success` callback was reported as a failed request and called `fail` (it is now logged to the console and only rejects the promise); a JSON string parameter was split into characters; a `false` or `0` response became `undefined`; the loading indicator stayed when the `fail` callback threw.
+- `initializeS2DomEvents`: reusing the same `XMLHttpRequest` stacked up listeners.
+- `S2Swipe`: `destroy()` during the slide-out still called `onSwipe`. `S2Editor`: an image upload or link prompt that ended after `destroy()` caused errors, and the uploading mark disappeared early when uploads overlapped.
+- `S2Util.validate`: messages for a field without a `title` contained `[null]`. `replaceChildren` inserted text nodes as `[object Text]`. The fallback of `copyText` also works inside an open dialog.
+- Performance: `S2PdfUtil` reads images to merge one at a time and each PDF to merge only once. `S2ImageUtil` decodes large photos at a lower resolution when shrinking them a lot. `S2S3FileManagerImpl.writeFile(Path, …)` skips the temporary file. `S2CollectionUtil.listSort` reads each sort value once, `S2MarkupUtil.removeIncompleteTag` makes a single pass, and `S2Util.fetch` parses JSON once.
 - When a web application was redeployed without restarting the JVM (a WAR on Tomcat), the threads of the SFTP transfer watchdog (`S2TransferWatchdog`) and of the upload retries (`S2UploadQueue`) kept the old application in memory. They now end by themselves after 10 idle seconds. If you use SFTP, also call `S2ThreadUtil.shutdownCommonExecutor()` from s2-core as the application stops.
 - `S2FileUtil.move(…, overwrite=false)` overwrote an existing file on Linux — it now throws `FileAlreadyExistsException`.
 - `S2FileUtil.copy`/`move`: copying a directory into itself created folders endlessly (now an exception), and a file replaced an empty directory of the same name (now `FileAlreadyExistsException`).

@@ -120,7 +120,6 @@ public class S2FileUtil {
         // 스키마 및 authority 파싱
         String[] schemes = { "http://", "https://", "ftp://", "sftp://", "file://" };
         String[] singleSlash = { "http:/", "https:/", "ftp:/", "sftp:/", "file:/" };
-        String[] tripleSlash = { "http:///", "https:///", "ftp:///", "sftp:///", "file:///" };
 
         var scheme = "";
         var pathPart = firstPath;
@@ -135,11 +134,6 @@ public class S2FileUtil {
             } else if (firstPath.startsWith(singleSlash[i])) {
                 scheme = schemes[i];
                 pathPart = firstPath.substring(singleSlash[i].length());
-                isFileProtocol = schemes[i].equals("file://");
-                break;
-            } else if (firstPath.startsWith(tripleSlash[i])) {
-                scheme = schemes[i];
-                pathPart = firstPath.substring(tripleSlash[i].length());
                 isFileProtocol = schemes[i].equals("file://");
                 break;
             }
@@ -170,7 +164,7 @@ public class S2FileUtil {
         var path = joinAndNormalizePath(pathParts);
 
         // 결과 구성
-        if (isFileProtocol || firstPath.startsWith("file:/") || firstPath.startsWith("file:///")) {
+        if (isFileProtocol) {
             return path.isBlank() ? "file://" : "file:///" + path.replaceFirst("^/+", "") + query;
         } else if (scheme.isBlank()) {
             return path + query;
@@ -842,6 +836,9 @@ public class S2FileUtil {
         } catch (IOException e) {
             deleteQuietly(tempFile);
             throw new S2RuntimeException("Cannot save the file: " + tempFile + " (" + e + ")", e);
+        } catch (RuntimeException e) {
+            deleteQuietly(tempFile);
+            throw e;
         } finally {
             if (shouldCloseStream) {
                 S2StreamUtil.closeStream(sourceStream);
@@ -1427,11 +1424,11 @@ public class S2FileUtil {
             try (var in = Files.newInputStream(sourceFile)) {
                 head = in.readNBytes(4096);
             }
-            var simple = FileSignature.fromHead(head);
+            var simple = S2FileSignature.fromHead(head);
             if (!simple.isEmpty()) {
                 return simple;
             }
-            if (FileSignature.isZip(head)) {
+            if (S2FileSignature.isZip(head)) {
                 try (var zip = new java.util.zip.ZipFile(sourceFile.toFile(), S2ZipNameCharset.INSTANCE)) {
                     var names = new StringBuilder();
                     String mimetype = null;
@@ -1444,14 +1441,14 @@ public class S2FileUtil {
                             }
                         }
                     }
-                    return FileSignature.fromZip(names.toString(), mimetype);
+                    return S2FileSignature.fromZip(names.toString(), mimetype);
                 } catch (java.util.zip.ZipException e) {
                     return "";
                 }
             }
-            if (FileSignature.isOle(head)) {
+            if (S2FileSignature.isOle(head)) {
                 try (var in = Files.newInputStream(sourceFile)) {
-                    return FileSignature.fromOle(in);
+                    return S2FileSignature.fromOle(in);
                 }
             }
             return "";
@@ -1469,172 +1466,25 @@ public class S2FileUtil {
     public static String detectExtension(byte[] content) {
         Objects.requireNonNull(content, "content");
         var head = java.util.Arrays.copyOf(content, Math.min(content.length, 4096));
-        var simple = FileSignature.fromHead(head);
+        var simple = S2FileSignature.fromHead(head);
         if (!simple.isEmpty()) {
             return simple;
         }
         try {
-            if (FileSignature.isZip(head)) {
-                try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(content), S2ZipNameCharset.INSTANCE)) {
-                    var names = new StringBuilder();
-                    String mimetype = null;
-                    for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-                        names.append(entry.getName()).append('\n');
-                        if (entry.getName().equals("mimetype")) {
-                            mimetype = new String(zip.readNBytes(200), StandardCharsets.US_ASCII).trim();
-                        }
-                    }
-                    return FileSignature.fromZip(names.toString(), mimetype);
-                }
+            if (S2FileSignature.isZip(head)) {
+                return S2FileSignature.fromZipDirectory(content);
             }
-            return FileSignature.isOle(head) ? FileSignature.fromOle(new java.io.ByteArrayInputStream(content)) : "";
+            return S2FileSignature.isOle(head) ? S2FileSignature.fromOle(new java.io.ByteArrayInputStream(content)) : "";
         } catch (IOException e) {
             return "";
         }
     }
 
-    /** File signatures for {@link #detectExtension} | 파일 서명 판별 */
-    private static final class FileSignature {
-
-        private static final byte[] PDF = "%PDF-".getBytes(StandardCharsets.US_ASCII);
-        private static final byte[] OLE_HWP = "HwpSummaryInformation".getBytes(StandardCharsets.UTF_16LE);
-        private static final byte[] OLE_HWP_HEADER = "FileHeader".getBytes(StandardCharsets.UTF_16LE);
-        private static final byte[] OLE_WORD = "WordDocument".getBytes(StandardCharsets.UTF_16LE);
-        private static final byte[] OLE_WORKBOOK = "Workbook".getBytes(StandardCharsets.UTF_16LE);
-        private static final byte[] OLE_BOOK = "Book".getBytes(StandardCharsets.UTF_16LE);
-        private static final byte[] OLE_POWERPOINT = "PowerPoint Document".getBytes(StandardCharsets.UTF_16LE);
-
-        private FileSignature() {
-        }
-
-        static String fromHead(byte[] b) {
-            var pdf = indexOf(b, PDF);
-            if (pdf >= 0 && pdf < 1024) {
-                return "pdf";
-            }
-            if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
-                return "png";
-            }
-            if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
-                return "jpg";
-            }
-            if (b.length >= 4 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8') {
-                return "gif";
-            }
-            if (b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'E'
-                    && b[10] == 'B' && b[11] == 'P') {
-                return "webp";
-            }
-            if (b.length >= 4 && ((b[0] == 'I' && b[1] == 'I' && b[2] == 42 && b[3] == 0)
-                    || (b[0] == 'M' && b[1] == 'M' && b[2] == 0 && b[3] == 42))) {
-                return "tif";
-            }
-            if (b.length >= 14 && b[0] == 'B' && b[1] == 'M') {
-                return "bmp";
-            }
-            var text = new String(b, 0, Math.min(b.length, 1024), StandardCharsets.UTF_8).replace("\uFEFF", "")
-                    .stripLeading().toLowerCase(java.util.Locale.ROOT);
-            if (text.startsWith("{\\rtf")) {
-                return "rtf";
-            }
-            if (text.startsWith("<svg") || (text.startsWith("<?xml") && text.contains("<svg"))) {
-                return "svg";
-            }
-            if (text.startsWith("<!doctype html") || text.startsWith("<html")) {
-                return "html";
-            }
-            return "";
-        }
-
-        /** Office Open XML, OpenDocument and HWPX by their entries | 압축 항목으로 구분 */
-        static String fromZip(String names, String mimetype) {
-            if (mimetype != null) {
-                switch (mimetype) {
-                case "application/hwp+zip" -> {
-                    return "hwpx";
-                }
-                case "application/vnd.oasis.opendocument.text" -> {
-                    return "odt";
-                }
-                case "application/vnd.oasis.opendocument.spreadsheet" -> {
-                    return "ods";
-                }
-                case "application/vnd.oasis.opendocument.presentation" -> {
-                    return "odp";
-                }
-                default -> {
-                    // Other zip files: look at the entries | 그 외: 항목을 봄
-                }
-                }
-            }
-            // 항목 이름은 줄마다 하나이므로 줄 첫머리만 보아 루트 항목만 맞춘다(예: "keyword/" 는 제외).
-            var lines = "\n" + names;
-            if (lines.contains("\nword/")) {
-                return "docx";
-            }
-            if (lines.contains("\nxl/")) {
-                return "xlsx";
-            }
-            if (lines.contains("\nppt/")) {
-                return "pptx";
-            }
-            if (lines.contains("\nContents/section") || lines.contains("\nContents/content.hpf")
-                    || lines.contains("\nversion.xml\n")) {
-                return "hwpx";
-            }
-            return "zip";
-        }
-
-        /** Word, Excel, PowerPoint 97-2003 and HWP 5 by stream names (UTF-16) | 스트림 이름(UTF-16)으로 구분 */
-        static String fromOle(InputStream in) throws IOException {
-            var buffer = new byte[64 * 1024];
-            var carry = new byte[0];
-            boolean sawWord = false, sawSheet = false, sawSlides = false;
-            int read;
-            while ((read = in.readNBytes(buffer, 0, buffer.length)) > 0) {
-                // The end of the previous chunk is kept so names across chunks are found | 경계에 걸친 이름도 찾도록 앞 조각 끝을 붙임
-                var chunk = new byte[carry.length + read];
-                System.arraycopy(carry, 0, chunk, 0, carry.length);
-                System.arraycopy(buffer, 0, chunk, carry.length, read);
-                if (indexOf(chunk, OLE_HWP) >= 0 || indexOf(chunk, OLE_HWP_HEADER) >= 0) {
-                    return "hwp";
-                }
-                sawWord |= indexOf(chunk, OLE_WORD) >= 0;
-                sawSheet |= indexOf(chunk, OLE_WORKBOOK) >= 0 || indexOf(chunk, OLE_BOOK) >= 0;
-                sawSlides |= indexOf(chunk, OLE_POWERPOINT) >= 0;
-                carry = java.util.Arrays.copyOfRange(chunk, Math.max(0, chunk.length - 64), chunk.length);
-            }
-            return sawWord ? "doc" : sawSlides ? "ppt" : sawSheet ? "xls" : "";
-        }
-
-        static boolean isZip(byte[] b) {
-            return b.length >= 4 && b[0] == 'P' && b[1] == 'K' && b[2] == 3 && b[3] == 4;
-        }
-
-        static boolean isOle(byte[] b) {
-            return b.length >= 8 && (b[0] & 0xFF) == 0xD0 && (b[1] & 0xFF) == 0xCF && (b[2] & 0xFF) == 0x11
-                    && (b[3] & 0xFF) == 0xE0 && (b[4] & 0xFF) == 0xA1 && (b[5] & 0xFF) == 0xB1 && (b[6] & 0xFF) == 0x1A
-                    && (b[7] & 0xFF) == 0xE1;
-        }
-
-        private static int indexOf(byte[] data, byte[] pattern) {
-            outer: for (int i = 0; i <= data.length - pattern.length; i++) {
-                for (int j = 0; j < pattern.length; j++) {
-                    if (data[i + j] != pattern[j]) {
-                        continue outer;
-                    }
-                }
-                return i;
-            }
-            return -1;
-        }
-    }
-
     /**
-     * 입력 스트림 목록을 ZIP 파일로 압축하여 지정된 출력 스트림에 작성합니다.
+     * 입력 스트림 목록을 ZIP 파일로 압축하여 지정된 출력 스트림에 작성합니다. 도중에 실패해도 입력 스트림과 출력 스트림을 모두 닫습니다.
      *
-     * @param sourceFileList 압축할 파일 내용을 포함하는 파일명과 입력 스트림 목록
-     * @param outputStream   ZIP 파일이 작성될 출력 스트림. 호출자가 제공해야 하며, 이 메서드에서 닫히지 않습니다.
+     * @param sourceFileList 압축할 파일 내용을 포함하는 파일명과 입력 스트림 목록 (이 메서드가 닫음)
+     * @param outputStream   ZIP 파일이 작성될 출력 스트림 (이 메서드가 닫음)
      * @throws IOException              ZIP 생성 또는 스트림 처리 중 I/O 오류가 발생할 경우
      * @throws IllegalArgumentException sourceFileList 또는 outputStream 가 null 이거나 비어 있을때
      * @apiNote
@@ -1685,15 +1535,19 @@ public class S2FileUtil {
             }
             // ZIP 스트림 완료
             zipOut.finish();
+        } finally {
+            // 도중에 실패하면 아직 차례가 오지 않은 입력이 열린 채로 남는다 (이미 닫은 것은 다시 닫아도 된다)
+            for (var entry : sourceFileList) {
+                S2StreamUtil.closeStream(entry == null ? null : entry.getValue());
+            }
         }
-        // outputStream은 닫지 않음 (호출자가 관리)
     }
 
     /**
      * 디렉토리를 압축한다.
      *
      * @param sourceDir    압축할 디렉토리
-     * @param outputStream ZIP 파일이 작성될 출력 스트림. 호출자가 제공해야 하며, 이 메서드에서 닫히지 않습니다.
+     * @param outputStream ZIP 파일이 작성될 출력 스트림 (이 메서드가 닫음)
      * @throws IOException IOException
      */
     public static void zipDirectory(Path sourceDir, OutputStream outputStream) throws IOException {

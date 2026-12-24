@@ -90,7 +90,8 @@ public class S2StreamUtil {
         if (stream != null) {
             try {
                 stream.close();
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
+                // 닫기 실패가 이어지는 정리(다른 스트림 닫기·임시 파일 삭제)를 막지 않게 한다
                 logger.error("Failed to close stream", e);
                 stream = null;
             }

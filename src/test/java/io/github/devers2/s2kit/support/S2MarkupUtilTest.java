@@ -28,4 +28,23 @@ class S2MarkupUtilTest {
         assertFalse(S2MarkupUtil.isTopLevelTag("<html></html><p/>", "html"));
         assertEquals("<b>x</b>", S2MarkupUtil.removeTopLevelTag("<html lang=\"ko\"><b>x</b></html>", "html"));
     }
+
+    // img 처럼 닫는 태그가 없는 요소를 닫히지 않은 태그로 보아 뒤의 본문을 모두 지웠다
+    @Test
+    void voidTagsAreRemovedAlone() {
+        assertEquals("<p>ab</p>c", S2MarkupUtil.removeTagContent("<p>a<IMG src=\"x\">b</p><img/>c", "img"));
+        assertEquals("ab", S2MarkupUtil.removeTagContent("a<br>b", "BR"));
+    }
+
+    @Test
+    void incompleteTagsAreRemovedInOnePass() {
+        assertEquals("ab<div>c</div>de", S2MarkupUtil.removeIncompleteTag("a</div>b<div>c</div>d</div><div>e", "div"));
+        assertEquals("<div><div>x</div>y", S2MarkupUtil.removeIncompleteTag("<div><div>x</div>y</div>", "div"));
+        assertEquals("plain", S2MarkupUtil.removeIncompleteTag("plain", "div"));
+        // '>' 가 빠진 여는 태그가 섞여 있어도 앞의 여는 태그와 닫는 태그는 쌍이다
+        assertEquals("<b>x<b</b>y", S2MarkupUtil.removeIncompleteTag("<b>x<b</b>y</b>", "b"));
+        var many = "<div>".repeat(100_000);
+        org.junit.jupiter.api.Assertions.assertTimeout(java.time.Duration.ofSeconds(5),
+                () -> assertEquals("", S2MarkupUtil.removeIncompleteTag(many, "div")));
+    }
 }

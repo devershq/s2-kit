@@ -156,9 +156,9 @@ public class S2CollectionUtil {
             return new ArrayList<>(list);
         }
 
-        Comparator<T> comparator = (a, b) -> {
-            Object va = S2Util.getValue(a, fieldName);
-            Object vb = S2Util.getValue(b, fieldName);
+        Comparator<Keyed<T>> comparator = (a, b) -> {
+            Object va = a.key();
+            Object vb = b.key();
 
             if (va == null && vb == null) {
                 return 0;
@@ -202,8 +202,11 @@ public class S2CollectionUtil {
         };
 
         // 호출자가 넘긴 리스트가 불변 리스트(List.of() 등)일 수 있으므로 원본을 직접 정렬하지
-        // 않고 복사본을 정렬해 반환한다.
-        var result = new ArrayList<>(list);
+        // 않고 복사본을 정렬해 반환한다. 필드 값은 비교할 때마다 리플렉션으로 읽지 않도록 요소마다 한 번만 꺼낸다.
+        var result = new ArrayList<Keyed<T>>(list.size());
+        for (var item : list) {
+            result.add(new Keyed<>(item, S2Util.getValue(item, fieldName)));
+        }
         var effectiveComparator = descending ? comparator.reversed() : comparator;
 
         try {
@@ -212,11 +215,18 @@ public class S2CollectionUtil {
             // 필드 값의 타입이 요소마다 뒤섞여 있어 위 comparator 가 total ordering 계약을
             // 위반한 경우(TimSort 의 "Comparison method violates its general contract!").
             // 항상 유효한 총순서를 보장하는 문자열 비교로 안전하게 다시 정렬한다.
-            Comparator<T> stringComparator = Comparator
-                    .comparing(item -> String.valueOf(S2Util.getValue(item, fieldName)));
+            Comparator<Keyed<T>> stringComparator = Comparator.comparing(item -> String.valueOf(item.key()));
             result.sort(descending ? stringComparator.reversed() : stringComparator);
         }
-        return result;
+        var sorted = new ArrayList<T>(result.size());
+        for (var item : result) {
+            sorted.add(item.item());
+        }
+        return sorted;
+    }
+
+    /** 정렬할 요소와 미리 꺼낸 정렬 기준 값 */
+    private record Keyed<T>(T item, Object key) {
     }
 
     private static boolean isFinite(Number number) {

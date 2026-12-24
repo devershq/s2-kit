@@ -107,11 +107,13 @@ public class SpringSftpFileManagerImpl implements FileManager {
                 }
                 if (session != null) {
                     try {
-                        session.close();
-                    } catch (RuntimeException ignore) {
-                        logger.debug("Ignored runtime exception while closing SFTP session", ignore);
+                        // 닫기만 하면 풀은 계속 빌려준 것으로 세어 자리가 줄어든다
+                        sessionPool.invalidateObject(session);
+                    } catch (Exception ignore) {
+                        logger.debug("Ignored exception while discarding a closed SFTP session", ignore);
                     }
                 }
+                attempts++;
             } catch (InterruptedException e) {
                 // 인터럽트는 재시도 대상이 아니다. 상태를 복구하고 즉시 전파해서 호출자(예: 종료 중인
                 // ExecutorService)가 인터럽트를 인지할 수 있게 한다 - 삼켜서 재시도하면 안 된다.
@@ -158,15 +160,15 @@ public class SpringSftpFileManagerImpl implements FileManager {
     @Override
     public long writeFile(InputStream fileData, String savePath, String saveName, boolean overwrite) {
         long fileSize = -1;
-        String remoteFileFullPath = S2FileUtil.resolveRemoteWithin(savePath, saveName);
+        String remoteFileFullPath = S2RemotePaths.resolveForWrite(fileData, savePath, saveName);
         SftpSession session = null;
         // 이 호출이 새로 만든(덮어쓰지 않는) 파일에 쓰기 시작했는지. 실패하면 불완전한 파일을 지운다
         boolean createdNewFile = false;
 
-        try {
+        // 세션을 빌리지 못해도 닫는다
+        try (InputStream bufferedInput = new BufferedInputStream(fileData)) {
             session = borrowSessionSafely();
-            try (InputStream bufferedInput = new BufferedInputStream(fileData);
-                    CountingInputStream countingInput = new CountingInputStream(bufferedInput, new SessionUse(sessionPool, session))) {
+            try (CountingInputStream countingInput = new CountingInputStream(bufferedInput, new SessionUse(sessionPool, session))) {
                 // 디렉토리가 없으면 생성 (saveName 에 하위 폴더가 있을 수 있으므로 대상 파일의 상위 폴더)
                 String remoteDir = S2RemotePaths.parentOf(remoteFileFullPath);
                 if (remoteDir != null) {

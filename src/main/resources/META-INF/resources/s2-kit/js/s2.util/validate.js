@@ -55,7 +55,7 @@ export const validatePart = {
     if (formElement) {
       // 조사 자동 선택 헬퍼: title에 appendJosa를 적용하고 suffix를 자연스럽게 결합한다.
       const _josa = (title, josa, suffix) => {
-        if (!title) return suffix || '';
+        if (!title) return (suffix || '').replace(/^은\(는\)/, '').trim(); // 이름이 없으면 조사도 뺀다
         if (!suffix) return title;
         if (!/[가-힣]/.test(suffix)) {
           return `${title}${suffix.startsWith(' ') ? suffix : ' ' + suffix}`;
@@ -281,7 +281,7 @@ export const validatePart = {
                 if (mask) {
                   if (value && !mask.test(value)) {
                     valid = false;
-                    checkMessage = `[${title}]${errMsaSuf2}`;
+                    checkMessage = title ? `[${title}]${errMsaSuf2}` : _josa('', '', errMsaSuf2);
                     S2Util.setFormErrorMessage(
                       checkMessage,
                       formElement.querySelector(`[data-form-error="${element.name}"]`),
@@ -358,7 +358,7 @@ export const validatePart = {
                                 checkMessage = _josa(
                                   endDateElement.getAttribute('title'),
                                   '은',
-                                  ` ${title}보다 빠를수 없습니다.`
+                                  ` ${title || '시작일'}보다 빠를수 없습니다.`
                                 );
                               }
                             }
@@ -406,7 +406,8 @@ export const validatePart = {
                 if (chkVal && !chkFlag) {
                   valid = false;
                   const emptyElement = formElement.querySelector(`[name="${emptyGroupNm}"]`);
-                  checkMessage = `[${emptyElement ? emptyElement.getAttribute('title') : ''}] 항목을 입력해주세요.`;
+                  const emptyTitle = emptyElement && emptyElement.getAttribute('title');
+                  checkMessage = emptyTitle ? `[${emptyTitle}] 항목을 입력해주세요.` : '항목을 입력해주세요.';
                   S2Util.setFormErrorMessage(
                     checkMessage,
                     formElement.querySelector(`[data-form-error="${element.name}"]`),

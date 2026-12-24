@@ -36,3 +36,48 @@ test('isEmptyHtml ignores empty paragraphs and spaces but not images', () => {
   assert.equal(S2Editor.isEmptyHtml('<p>a</p>'), false);
   assert.equal(S2Editor.isEmptyHtml('<p><img src="/files/1.jpg"></p>'), false);
 });
+
+/** 에디터를 만들지 않고 올리기 동작만 보는 객체 */
+const uploader = (uploadImage) => {
+  const classes = new Set();
+  const log = [];
+  return Object.assign(Object.create(S2Editor.prototype), {
+    uploadImage, classes, log, uploading: 0, destroyed: false,
+    host: { textContent: '', classList: { add: (...c) => c.forEach((n) => classes.add(n)), remove: (...c) => c.forEach((n) => classes.delete(n)) } },
+    editor: { destroy() {} },
+    insertImage: (src) => log.push(src),
+    onError: (error) => log.push(error.message)
+  });
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('the uploading mark stays until the last overlapping upload ends', async () => {
+  const waiting = {};
+  const editor = uploader((file) => new Promise((resolve) => { waiting[file] = resolve; }));
+  editor._insertFiles(['a'], null);
+  editor._insertFiles(['b'], null);
+  waiting.a('/a.png');
+  await settle();
+  assert.ok(editor.classes.has('s2-editor-uploading'));
+  waiting.b('/b.png');
+  await settle();
+  assert.ok(!editor.classes.has('s2-editor-uploading'));
+  assert.deepEqual(editor.log, ['/a.png', '/b.png']);
+});
+
+test('an upload that ends after destroy touches nothing', async () => {
+  let finish;
+  const sent = [];
+  const editor = uploader((file) => { sent.push(file); return new Promise((resolve) => { finish = resolve; }); });
+  editor._insertFiles(['a', 'b'], null);
+  editor.destroy();
+  assert.equal(editor.classes.size, 0);
+  finish('/a.png');
+  await settle();
+  assert.deepEqual([editor.log, sent], [[], ['a']]);
+
+  editor.destroyed = false;
+  editor.editor = { getAttributes: () => ({}), chain: () => { throw new Error('used after destroy'); } };
+  editor.promptLink = () => { editor.destroyed = true; return Promise.resolve('https://a.b'); };
+  await editor._link();
+});

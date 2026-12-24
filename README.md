@@ -558,7 +558,7 @@ header (RFC 8292). Make a key pair once (`S2WebPush.generateKeys()`) and keep it
 through `S2Push.subscribe` and the service worker imports `s2.push.sw.js`, which shows the JSON below.
 
 ```java
-S2WebPushSender sender = new S2WebPushSender(publicKey, privateKey, "mailto:admin@example.com"); // thread-safe, share it
+S2WebPushSender sender = new S2WebPushSender(publicKey, privateKey, "mailto:admin@example.com"); // thread-safe, share it, close() when the app stops
 byte[] json = "{\"title\":\"Done\",\"body\":\"…\",\"url\":\"/items/1\"}".getBytes(UTF_8);
 switch (sender.send(endpoint, p256dh, auth, json, Duration.ofHours(24))) {
     case SENT -> { }

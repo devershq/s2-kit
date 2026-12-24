@@ -84,7 +84,7 @@ public class S2QueryStringUtil {
                 sanitized = sanitized.substring(0, hashIndex);
             }
             var queryIndex = sanitized.indexOf('?');
-            if (queryIndex > -1) {
+            if (queryIndex > -1 && !isQueryOnly(sanitized.substring(0, queryIndex))) {
                 url = sanitized.substring(0, queryIndex);
                 existingQuery = sanitized.substring(queryIndex + 1);
             } else if (isQueryOnly(sanitized)) {
@@ -119,7 +119,7 @@ public class S2QueryStringUtil {
         return url + (url.isBlank() || query.length() == 0 ? "" : "?") + query + fragment;
     }
 
-    /** '?' 가 없는 문자열이 쿼리인지 ("a=1&b=2"). 첫 '='·'&' 앞에 '/' 나 ';' 가 있으면 경로다 ("/tag/a=b", "/list;jsessionid=1"). */
+    /** 문자열('?' 가 있으면 그 앞부분)이 쿼리인지 ("a=1&b=2"). 첫 '='·'&' 앞에 '/' 나 ';' 가 있으면 경로다 ("/tag/a=b", "/list;jsessionid=1"). */
     private static boolean isQueryOnly(String value) {
         for (int i = 0; i < value.length(); i++) {
             switch (value.charAt(i)) {
@@ -180,7 +180,8 @@ public class S2QueryStringUtil {
             query = query.substring(0, hashIndex);
         }
         var queryIndex = query.indexOf('?');
-        if (queryIndex >= 0) {
+        // "a=1&b=왜?" 의 '?' 는 값의 일부다
+        if (queryIndex >= 0 && !isQueryOnly(query.substring(0, queryIndex))) {
             query = query.substring(queryIndex + 1);
         }
         for (var param : query.split("&")) {

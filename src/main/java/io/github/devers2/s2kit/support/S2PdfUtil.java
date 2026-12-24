@@ -85,7 +85,7 @@ import io.github.devers2.s2util.log.S2Logger;
  * PDFBox 는 s2-kit 에 포함되지 않으므로 사용하는 쪽에서 추가한다. 없으면 처음 사용할 때 안내 예외가 난다.
  * </p>
  * <pre>{@code
- * implementation("org.apache.pdfbox:pdfbox:3.0.4")
+ * implementation("org.apache.pdfbox:pdfbox:3.0.8")
  * // WebP 이미지를 넣으려면 (선택)
  * implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.2")
  * }</pre>
@@ -130,7 +130,7 @@ public class S2PdfUtil {
 
     /** Apache PDFBox, an optional dependency | 선택 의존성 Apache PDFBox */
     private static final String PDFBOX_CLASS = "org.apache.pdfbox.pdmodel.PDDocument";
-    private static final String PDFBOX_COORDINATE = "org.apache.pdfbox:pdfbox:3.0.4";
+    private static final String PDFBOX_COORDINATE = "org.apache.pdfbox:pdfbox:3.0.8";
     private static final boolean PDFBOX_PRESENT = isPdfBoxPresent();
 
     private static boolean isPdfBoxPresent() {
@@ -330,7 +330,7 @@ public class S2PdfUtil {
      * @param imagePath   변환 결과 이미지 경로
      * @param dpi         변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat 변환 이미지 포멧(확장자)
-     * @return 변환한 페이지의 다음 페이지가 존재하는지 여부
+     * @return 변환한 페이지의 다음 페이지가 존재하는지 여부 (변환에 실패하면 오류 로그를 남기고 false — 성공했는지는 결과 파일로 확인)
      */
     public static boolean pdfToImage(Path pdfFile, int pageNo, Path imagePath, Integer dpi, String imageFormat) {
         requirePdfBox();
@@ -346,7 +346,7 @@ public class S2PdfUtil {
      * @param dpi               변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat       변환 이미지 포멧(확장자)
      * @param shouldCloseStream inputStream 을 닫을지 여부
-     * @return 변환한 페이지의 다음 페이지가 존재하는지 여부
+     * @return 변환한 페이지의 다음 페이지가 존재하는지 여부 (변환에 실패하면 오류 로그를 남기고 false — 성공했는지는 결과 파일로 확인)
      */
     public static boolean pdfToImage(InputStream pdfData, int pageNo, Path imagePath, Integer dpi, String imageFormat,
             boolean shouldCloseStream) {
@@ -362,7 +362,7 @@ public class S2PdfUtil {
      * @param imagePath   변환 결과 이미지 경로
      * @param dpi         변환 이미지 해상도(null 이면 300). 1억 픽셀을 넘을 만큼 큰 쪽은 낮춰서 그린다
      * @param imageFormat 변환 이미지 포멧(확장자)
-     * @return 변환한 페이지의 다음 페이지가 존재하는지 여부
+     * @return 변환한 페이지의 다음 페이지가 존재하는지 여부 (변환에 실패하면 오류 로그를 남기고 false — 성공했는지는 결과 파일로 확인)
      */
     public static boolean pdfToImage(byte[] pdfData, int pageNo, Path imagePath, Integer dpi, String imageFormat) {
         requirePdfBox();
@@ -1156,7 +1156,8 @@ public class S2PdfUtil {
          * 기준 위치로부터의 가로/세로 상대 오프셋(pt)을 설정한다.
          *
          * @param x 가로 상대 오프셋 (pt)
-         * @param y 세로 상대 오프셋 (pt)
+         * @param y 세로 상대 오프셋 (pt). 위·아래 기준이면 그 가장자리에서 안쪽으로, 가운데 기준이면 위로 옮긴다 ({@link Watermark#offset}은 가운데
+         *          기준에서 아래로 옮긴다)
          * @return this
          */
         public T offset(float x, float y) {

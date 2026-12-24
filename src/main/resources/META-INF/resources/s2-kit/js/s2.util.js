@@ -85,6 +85,15 @@ if (typeof String.prototype.dedent !== 'function') {
  * </script>
  */
 
+/** JSON 글자를 한 번만 파싱한다. JSON 이 아니면 undefined */
+const parseJSON = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
 // S2Util.fetch()의 예약 설정 키(CONFIG_KEYS)별 기대 타입 검증기.
 // 값이 예상 타입과 명백히 다르면(예: timeout에 객체가 들어옴), 실제 데이터 필드명이 예약 키와 우연히
 // 겹쳐 요청에서 제외되었을 가능성이 있다는 신호로 보고 콘솔 경고를 남긴다. (완벽한 충돌 탐지는 불가능)
@@ -277,8 +286,8 @@ export const S2Util = {
       }
 
       newChildren.forEach((child) => {
-        if (child instanceof Element || child instanceof DocumentFragment) {
-          // DOM 노드나 Fragment는 그대로 추가한다
+        if (child instanceof Element || child instanceof DocumentFragment || (child && typeof child === 'object' && child.nodeType)) {
+          // DOM 노드(글자 노드 포함)나 Fragment는 그대로 추가한다
           nodesToInsert.push(child);
         } else if (typeof child === 'string') {
           // HTML 문자열이면 임시 컨테이너를 이용해 DOM 객체로 안전하게 변환한다
@@ -473,6 +482,14 @@ export const S2Util = {
       'headers'
     ];
 
+    if (typeof param === 'string') {
+      // JSON 문자열은 객체로 바꿔 다룬다 (그대로 펼치면 글자 단위로 쪼개진다)
+      const parsed = parseJSON(param);
+      if (parsed !== null && typeof parsed === 'object') {
+        param = parsed;
+      }
+    }
+
     let paramType = '';
     let method = 'GET';
     let dataType = '';
@@ -490,7 +507,7 @@ export const S2Util = {
         config[key] = param.get(key);
         param.delete(key);
       });
-    } else if (S2Util.isJSON(param)) {
+    } else if (typeof param !== 'string' && S2Util.isJSON(param)) {
       paramType = 'JSON';
       // 호출자가 전달한 원본 객체를 변형하지 않도록 얕은 복사본을 만들어 사용한다.
       // (원본이 배열이면 복사본도 배열로 유지해야 이후 JSON.stringify 결과 형태가 원본과 동일하게 유지된다.)
@@ -630,6 +647,22 @@ export const S2Util = {
       loadingToken = showS2Loading({ showOverlay: showOverlay });
     }
 
+    // success 콜백에서 난 오류. 요청은 성공했으므로 요청 실패로 다루지 않는다(알림·fail 호출 없이 콘솔에 남기고 Promise 만 거부)
+    let callbackError;
+    let callbackFailed = false;
+    const succeed = (...args) => {
+      if (success && typeof success === 'function') {
+        try {
+          success(...args);
+        } catch (error) {
+          callbackFailed = true;
+          callbackError = error;
+          console.error('S2Util.fetch: success 콜백에서 오류가 발생했습니다.', error);
+          throw error;
+        }
+      }
+    };
+
     const requestPromise = fetch(url, option)
       .then((response) => {
         if (!response.ok) {
@@ -707,9 +740,8 @@ export const S2Util = {
           default:
             result['data'] = response.text().then((text) => {
               // 텍스트로 먼저 받고 내용이 있을 때만 파싱
-              return text && S2Util.isJSON(text) && typeof text === 'string'
-                ? JSON.parse(text)
-                : text;
+              const parsed = text ? parseJSON(text) : undefined;
+              return parsed === undefined ? text : parsed;
             });
             break;
         }
@@ -728,23 +760,19 @@ export const S2Util = {
             document.body.removeChild(link);
             window.URL.revokeObjectURL(url);
 
-            if (success && typeof success === 'function') {
-              success();
-            }
+            succeed();
             return undefined;
           });
         }
 
         return result.data.then((data) => {
-          if (!data) {
-            // 데이터가 없는 경우(Void 응답)도 성공으로 처리
-            if (success && typeof success === 'function') {
-              success();
-            }
+          if (data === undefined || data === null || data === '') {
+            // 데이터가 없는 경우(Void 응답)도 성공으로 처리 (false·0 은 데이터다)
+            succeed();
             return undefined;
           }
 
-          if (S2Util.isJSON(data)) {
+          if (typeof data === 'object') {
             let ok = true;
             if (!ignoreStatus && Object.prototype.hasOwnProperty.call(data, 'status')) {
               if (typeof data.status === 'string') {
@@ -765,9 +793,7 @@ export const S2Util = {
             }
           }
 
-          if (success && typeof success === 'function') {
-            success(data);
-          }
+          succeed(data);
           return data;
         });
       })
@@ -785,7 +811,8 @@ export const S2Util = {
         return data;
       })
       .catch((error) => {
-        if (disableDefaultErrorHandler !== true && disableDefaultErrorHandler !== 'true') {
+        const requestFailed = !(callbackFailed && error === callbackError);
+        if (requestFailed && disableDefaultErrorHandler !== true && disableDefaultErrorHandler !== 'true') {
           if (error.name === 'AbortError') {
             S2Util.showToast(timedOut ? '요청 시간이 초과되었습니다.' : '요청이 취소되었습니다.');
           } else if (
@@ -812,8 +839,13 @@ export const S2Util = {
           }
         }
 
-        if (fail && typeof fail === 'function') {
-          fail(error);
+        if (requestFailed && fail && typeof fail === 'function') {
+          try {
+            fail(error);
+          } catch (failError) {
+            // 여기서 멈추면 아래의 로딩 표시 닫기·타이머 해제가 빠진다
+            console.error('S2Util.fetch: fail 콜백에서 오류가 발생했습니다.', failError);
+          }
         }
 
         {
@@ -1382,7 +1414,12 @@ export const S2Util = {
     area.value = value;
     area.setAttribute('readonly', '');
     area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
-    document.body.appendChild(area);
+    // 모달 대화상자가 떠 있으면 그 밖의 요소는 고를 수 없으므로 대화상자 안에 넣는다
+    const active = document.activeElement;
+    const dialogs = document.querySelectorAll('dialog[open]');
+    const host =
+      (active && active.closest && active.closest('dialog[open]')) || dialogs[dialogs.length - 1] || document.body;
+    host.appendChild(area);
     area.select();
     let copied = false;
     try {
@@ -1592,10 +1629,16 @@ export const initializeS2DomEvents = () => {
       document.dispatchEvent(event);
     };
 
+    // 이미 리스너를 붙인 객체. 같은 XMLHttpRequest 를 open() 으로 다시 써도 리스너가 쌓이지 않게 한다
+    const watched = new WeakSet();
+
     // XMLHttpRequest 오픈 메서드 재정의
     XMLHttpRequest.prototype.open = function (...args) {
-      this.addEventListener('loadstart', () => triggerAjaxEvent('ajaxStart'));
-      this.addEventListener('loadend', () => triggerAjaxEvent('ajaxStop'));
+      if (!watched.has(this)) {
+        watched.add(this);
+        this.addEventListener('loadstart', () => triggerAjaxEvent('ajaxStart'));
+        this.addEventListener('loadend', () => triggerAjaxEvent('ajaxStop'));
+      }
       originalOpen.apply(this, args);
     };
   }

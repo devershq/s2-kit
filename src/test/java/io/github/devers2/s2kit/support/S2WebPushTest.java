@@ -116,6 +116,18 @@ class S2WebPushTest {
             assertEquals(S2WebPushSender.Result.FAILED, checked.send(base + "/ok/3", p256dh, B64.encodeToString(auth), payload, Duration.ofHours(1)));
             assertEquals(before, headers.size());
 
+            // 닫으면 보내지 않는다. 넘겨받은 HttpClient 는 그대로 쓸 수 있다
+            checked.close();
+            checked.close();
+            var shared = java.net.http.HttpClient.newHttpClient();
+            var borrowed = new S2WebPushSender(keys[0], keys[1], "mailto:a@example.com", java.time.Clock.systemUTC(), shared);
+            borrowed.close();
+            assertEquals(S2WebPushSender.Result.FAILED, borrowed.send(base + "/ok/4", p256dh, B64.encodeToString(auth), payload, Duration.ofHours(1)));
+            assertEquals(before, headers.size());
+            try (var again = new S2WebPushSender(keys[0], keys[1], "mailto:a@example.com", java.time.Clock.systemUTC(), shared)) {
+                assertEquals(S2WebPushSender.Result.SENT, again.send(base + "/ok/5", p256dh, B64.encodeToString(auth), payload, Duration.ofHours(1)));
+            }
+
             Map<String, String> first = headers.get(0);
             assertEquals("aes128gcm", first.get("content-encoding"));
             assertEquals("3600", first.get("ttl"));

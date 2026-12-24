@@ -420,7 +420,6 @@ public class S2SearchVO extends S2DefaultVO {
      */
     public void setSearchStartLocalDateTime(String searchStartLocalDateTimeString, String pattern) {
         this.searchStartLocalDateTime = S2DateUtil.parseToLocalDateTime(searchStartLocalDateTimeString, pattern, false);
-        ;
     }
 
     public String getSearchStartOffsetDateTimeString() {

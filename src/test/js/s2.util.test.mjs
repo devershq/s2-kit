@@ -159,3 +159,45 @@ test('queryStringToJson keeps repeated keys as an array, like formDataToJson', (
   assert.equal(S2Util.queryStringToJson('constructor=x').constructor, 'x');
   assert.equal(S2Util.jsonToQueryString(S2Util.queryStringToJson('a=1&a=2')), 'a=1&a=2', 'round trip');
 });
+
+test('fetch keeps false and 0, and treats an empty body as no data', async () => {
+  const quiet = { hideLoading: true, disableDefaultErrorHandler: true };
+  assert.equal((await send('/x', { ...quiet }, false)).result, false);
+  assert.equal((await send('/x', { ...quiet }, 0)).result, 0);
+  assert.equal((await send('/x', { ...quiet }, null)).result, undefined);
+  assert.equal((await send('/x', { ...quiet }, '')).result, undefined);
+});
+
+test('fetch reads a JSON string parameter as an object', async () => {
+  const sent = await send('/x', '{"method":"POST","dataType":"JSON","hideLoading":true,"disableDefaultErrorHandler":true,"a":1}');
+  assert.equal(sent.option.method, 'POST');
+  assert.deepEqual(JSON.parse(sent.option.body), { a: 1 });
+});
+
+test('an error in the success callback is not reported as a failed request', async () => {
+  const original = { fetch: globalThis.fetch, error: console.error, toast: S2Util.showToast };
+  const seen = [];
+  globalThis.fetch = () => Promise.resolve(new Response('{"a":1}'));
+  console.error = () => seen.push('console');
+  S2Util.showToast = () => seen.push('toast');
+  try {
+    const request = S2Util.fetch('/x', { hideLoading: true }, () => { throw new Error('mine'); }, () => seen.push('fail'));
+    await assert.rejects(request, /mine/);
+    assert.deepEqual(seen, ['console']);
+
+    globalThis.fetch = () => Promise.resolve(new Response('no', { status: 500 }));
+    await assert.rejects(S2Util.fetch('/x', { hideLoading: true }, null, () => { seen.push('fail'); throw new Error('in fail'); }), /no/);
+    assert.deepEqual(seen, ['console', 'toast', 'fail', 'console']);
+  } finally {
+    globalThis.fetch = original.fetch;
+    console.error = original.error;
+    S2Util.showToast = original.toast;
+  }
+});
+
+test('josa looks inside quotes and before parentheses', () => {
+  assert.equal(S2Util.appendJosa('사과(빨강)', '이'), '사과(빨강)가');
+  assert.equal(S2Util.appendJosa('(빨강)', '이'), '(빨강)이');
+  assert.equal(S2Util.appendJosa('책""', '이'), '책""이');
+  assert.equal(S2Util.appendJosa('「하늘」', '이'), '「하늘」이');
+});

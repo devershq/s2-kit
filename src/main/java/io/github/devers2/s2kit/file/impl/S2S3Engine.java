@@ -113,6 +113,17 @@ final class S2S3Engine implements AutoCloseable {
         }
     }
 
+    long write(Path source, String key, String name, boolean overwrite) {
+        try {
+            var size = Files.size(source);
+            put(source, size, key, name, overwrite);
+            return size;
+        } catch (IOException | SdkException e) {
+            throw new S2RuntimeException("Cannot save the object: " + key + " (" + e.getMessage() + ")", e,
+                    S2KitMessages.key("s2kit.file.saveFailed", name));
+        }
+    }
+
     private void put(Path file, long size, String key, String name, boolean overwrite) {
         var request = PutObjectRequest.builder().bucket(bucket).key(key).contentLength(size).contentType(contentType(name));
         if (overwrite) {

@@ -20,13 +20,17 @@
  */
 package io.github.devers2.s2kit.file;
 
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.WeakHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
@@ -158,6 +162,13 @@ public class JschSessionFactory {
 
     /* close() 이후에는 풀을 다시 만들지 않고 즉시 실패한다 */
     private volatile boolean closed = false;
+
+    /**
+     * 빌려준 세션이 어느 풀의 것인지. 풀을 다시 만든 뒤에 돌아온 세션은 지금 풀이 아니라 빌린 풀에 돌려줘야 연결이 닫힌다
+     * (방치 회수를 켠 풀은 모르는 객체의 반납을 예외 없이 무시함). 풀이 세션을 붙들므로 풀은 약하게 참조한다.
+     */
+    private final Map<Session, WeakReference<GenericObjectPool<Session>>> owners = Collections
+            .synchronizedMap(new WeakHashMap<>());
 
     /* 마지막으로 경고한 개인키 문제 — 새 연결마다 같은 경고가 쌓이지 않게 처음과 까닭이 바뀔 때만 남긴다 (키를 다시 쓸 수 있게 되면 비움) */
     private final AtomicReference<String> lastKeyProblem = new AtomicReference<>();
@@ -388,10 +399,8 @@ public class JschSessionFactory {
 
         @Override
         public void activateObject(PooledObject<Session> p) throws Exception {
-            var session = p.getObject();
-            if (!session.isConnected()) {
-                connectLimited(session);
-            }
+            // 끊긴 세션을 여기서 다시 연결하지 않는다: 이어지는 검증(testOnBorrow)이 버리고 필요한 만큼만 새로 만든다.
+            // 다시 연결하면 서버가 재시작된 뒤 쌓여 있던 끊긴 세션마다 실패하는 연결을 하나씩 시도하게 된다.
         }
 
         @Override
@@ -554,15 +563,17 @@ public class JschSessionFactory {
                 throw new IllegalStateException("SFTP session factory is closed");
             }
             var pool = sessionPool;
+            var activityBefore = poolActivity(pool);
             try {
                 // 풀이 가득 차면 blockWhenExhausted + sessionMaxWaitMillis 대기가 정상적인 backpressure 역할을 한다.
                 var session = pool.borrowObject(Duration.ofMillis(sessionMaxWaitMillis));
                 if (session != null) {
+                    owners.put(session, new WeakReference<>(pool));
                     if (!session.isConnected()) {
                         try {
                             connectLimited(session);
                         } catch (Exception e) {
-                            invalidateSession(session);
+                            discardSession(session);
                             throw e;
                         }
                     }
@@ -604,8 +615,9 @@ public class JschSessionFactory {
                 // 모든 세션이 사용 중이라 기다리다 시간이 다 된 것은 정상적인 과부하이므로 풀을 다시 만들지 않는다. 다시 만들면
                 // 옛 풀의 세션이 살아 있는 채로 새 풀이 또 maxTotal 개까지 열어, 서버를 더 압박하고 연결 수가 상한을 넘는다.
                 // 사용 중인 세션이 상한보다 적은데도 빌리지 못했을 때만 풀 고장으로 보고 재초기화한다 (디바운스 적용).
+                // 기다리는 동안 다른 스레드가 빌리거나 반납했으면 풀은 움직이고 있는 것이다 (시간이 다 된 직후 반납되면 사용 중인 수만으로는 고장처럼 보임).
                 if (e instanceof NoSuchElementException && pool == sessionPool
-                        && pool.getNumActive() < pool.getMaxTotal()) {
+                        && pool.getNumActive() < pool.getMaxTotal() && poolActivity(pool) == activityBefore) {
                     forceResetPool();
                 }
             }
@@ -622,10 +634,34 @@ public class JschSessionFactory {
                 lastException);
     }
 
-    private void invalidateSession(Session session) {
+    /** 풀이 빌려주고 돌려받고 만든 횟수의 합 — 기다리는 동안 풀이 움직였는지 볼 때 쓴다 */
+    private static long poolActivity(GenericObjectPool<Session> pool) {
+        return pool.getBorrowedCount() + pool.getReturnedCount() + pool.getCreatedCount();
+    }
+
+    /** 세션을 빌려준 풀을 찾고 기록을 지운다. 이미 돌려받았거나 풀이 사라졌으면 null */
+    private GenericObjectPool<Session> takeOwner(Session session) {
+        var owner = owners.remove(session);
+        return owner != null ? owner.get() : null;
+    }
+
+    /**
+     * Closes a borrowed session instead of returning it to the pool. Use it when the server stopped answering on the
+     * session: it can still look connected, and returning it would hand the same dead connection to the next caller.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 빌린 세션을 풀에 돌려주지 않고 닫는다. 서버가 이 세션에서 응답하지 않을 때 쓴다 — 그런 세션도 연결된 것으로 보일 수 있어, 반납하면
+     * 다음 호출이 같은 죽은 연결을 다시 받는다.
+     * @param session 버릴 세션 (null 이면 무시)
+     */
+    public void discardSession(Session session) {
         if (session != null) {
             try {
-                sessionPool.invalidateObject(session);
+                var owner = takeOwner(session);
+                if (owner != null) {
+                    owner.invalidateObject(session);
+                }
             } catch (Exception e) {
                 if (S2Util.isKorean()) {
                     logger.warn("세션 무효화 실패: {}", e.getMessage());
@@ -641,7 +677,8 @@ public class JschSessionFactory {
         }
     }
 
-    private synchronized void forceResetPool() {
+    /** 풀을 새로 만들어 바꾼다. 빌려준 세션은 반납될 때 닫힌다 (시험에서 부르도록 패키지에 연다) */
+    synchronized void forceResetPool() {
         if (closed) {
             return;
         }
@@ -680,6 +717,11 @@ public class JschSessionFactory {
 
             // 4. 기존 풀 참조 교체
             this.sessionPool = newPool;
+            if (closed) {
+                // 바꾸는 사이 close() 가 옛 풀만 닫았다: 새 풀이 정비 스레드·연결과 함께 남지 않게 닫는다
+                newPool.close();
+                return;
+            }
             this.lastPoolResetAtMillis = System.currentTimeMillis();
 
             // 5. 최소 세션 생성 (빌렸다 바로 반납하면 같은 세션만 되돌아와 1개만 생기므로 preparePool 로 minIdle 개를 채운다)
@@ -716,13 +758,17 @@ public class JschSessionFactory {
             return;
         }
         if (!session.isConnected()) {
-            invalidateSession(session);
+            discardSession(session);
+            return;
+        }
+        var owner = takeOwner(session);
+        if (owner == null) {
+            session.disconnect(); // 이미 돌려받았거나 빌려준 풀이 사라진 세션
             return;
         }
         try {
-            sessionPool.returnObject(session);
+            owner.returnObject(session); // 닫힌 풀(재초기화·close 이후)이면 풀이 연결을 끊는다
         } catch (Exception e) {
-            // 재초기화 전의 풀에서 빌린 세션 등: 이 풀 소속이 아니므로 연결만 끊는다
             if (S2Util.isKorean()) {
                 logger.debug("세션을 풀에 반납하지 못해 연결을 끊습니다: {}", e.getMessage());
             } else {

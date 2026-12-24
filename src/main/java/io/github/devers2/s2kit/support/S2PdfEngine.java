@@ -956,19 +956,7 @@ final class S2PdfEngine {
                         }
                         var shown = new PDRectangle(shownWidth, shownHeight);
                         var origin = watermark.origin(shown, watermarkSize[0], watermarkSize[1]);
-                        float drawW = watermarkSize[0];
-                        float drawH = watermarkSize[1];
-                        float rot = watermark.getRotation();
-                        if (rot != 0f) {
-                            float cx = origin[0] + drawW / 2.0f;
-                            float cy = origin[1] + drawH / 2.0f;
-                            contentStream.transform(Matrix.getTranslateInstance(cx, cy));
-                            contentStream.transform(Matrix.getRotateInstance(Math.toRadians(rot), 0, 0));
-                            contentStream.transform(Matrix.getTranslateInstance(-drawW / 2.0f, -drawH / 2.0f));
-                            contentStream.drawImage(watermarkImage, 0, 0, drawW, drawH);
-                        } else {
-                            contentStream.drawImage(watermarkImage, origin[0], origin[1], drawW, drawH);
-                        }
+                        drawTurned(contentStream, watermarkImage, origin, watermarkSize, watermark.getRotation());
                     } finally {
                         contentStream.restoreGraphicsState();
                     }
@@ -1548,7 +1536,7 @@ final class S2PdfEngine {
                     files.add(temp.toFile());
                 }
             }
-            return mergeFiles(files);
+            return mergeFiles(files, true);
         } finally {
             if (shouldCloseStreams) {
                 pdfStreams.forEach(S2StreamUtil::closeStream);
@@ -1588,7 +1576,7 @@ final class S2PdfEngine {
                 files.add(file);
             }
         }
-        return mergeFiles(files);
+        return mergeFiles(files, true);
     }
 
     /**
@@ -1622,7 +1610,7 @@ final class S2PdfEngine {
                 files.add(path.toFile());
             }
         }
-        return mergeFiles(files);
+        return mergeFiles(files, true);
     }
 
     /**
@@ -1653,13 +1641,14 @@ final class S2PdfEngine {
             throw new IllegalArgumentException("[mergeImagesToPdf] imageStreams must not be null or empty.");
         }
         try {
-            var images = new ArrayList<byte[]>();
+            var images = new ArrayList<ImagePage>();
             for (var stream : imageStreams) {
                 if (stream != null) {
-                    images.add(S2StreamUtil.streamToByteArray(stream, false, S2PdfUtil.DEFAULT_MAX_SOURCE_BYTES));
+                    images.add(pdf -> renderImageToPdfFile(null,
+                            S2StreamUtil.streamToByteArray(stream, false, S2PdfUtil.DEFAULT_MAX_SOURCE_BYTES), pdf));
                 }
             }
-            return mergeImages(images, null);
+            return mergeImages(images);
         } finally {
             if (shouldCloseStreams) {
                 imageStreams.forEach(S2StreamUtil::closeStream);
@@ -1692,13 +1681,13 @@ final class S2PdfEngine {
         if (imageFiles == null || imageFiles.isEmpty()) {
             throw new IllegalArgumentException("[mergeImageFiles] imageFiles must not be null or empty.");
         }
-        var images = new ArrayList<byte[]>();
+        var images = new ArrayList<ImagePage>();
         for (var file : imageFiles) {
             if (file != null && file.exists()) {
-                images.add(Files.readAllBytes(file.toPath()));
+                images.add(pdf -> renderImageToPdfFile(null, Files.readAllBytes(file.toPath()), pdf));
             }
         }
-        return mergeImages(images, null);
+        return mergeImages(images);
     }
 
     /**
@@ -1726,13 +1715,13 @@ final class S2PdfEngine {
         if (imagePaths == null || imagePaths.isEmpty()) {
             throw new IllegalArgumentException("[mergeImagePaths] imagePaths must not be null or empty.");
         }
-        var images = new ArrayList<byte[]>();
+        var images = new ArrayList<ImagePage>();
         for (var path : imagePaths) {
             if (path != null && Files.exists(path)) {
-                images.add(Files.readAllBytes(path));
+                images.add(pdf -> renderImageToPdfFile(null, Files.readAllBytes(path), pdf));
             }
         }
-        return mergeImages(images, null);
+        return mergeImages(images);
     }
 
     /**
@@ -1760,13 +1749,13 @@ final class S2PdfEngine {
         if (images == null || images.isEmpty()) {
             throw new IllegalArgumentException("[mergeImagesToPdf] images must not be null or empty.");
         }
-        var present = new ArrayList<BufferedImage>();
+        var present = new ArrayList<ImagePage>();
         for (var image : images) {
             if (image != null) {
-                present.add(image);
+                present.add(pdf -> renderImageToPdfFile(image, null, pdf));
             }
         }
-        return mergeImages(null, present);
+        return mergeImages(present);
     }
 
     /**
@@ -1783,26 +1772,23 @@ final class S2PdfEngine {
         return mergeImagesToPdf(Arrays.asList(images));
     }
 
+    /** 이미지 하나를 한 쪽짜리 PDF 파일로 그린다. 차례가 왔을 때 읽으므로 원본을 한꺼번에 메모리에 올리지 않는다 */
+    @FunctionalInterface
+    private interface ImagePage {
+        void renderTo(Path pdf) throws IOException;
+    }
+
     /** Each image on its own A4 page, in order | 이미지마다 A4 한 쪽씩 순서대로 */
-    private static InputStream mergeImages(List<byte[]> encoded, List<BufferedImage> decoded) throws IOException {
+    private static InputStream mergeImages(List<ImagePage> images) throws IOException {
         var temps = new ArrayList<Path>();
         try {
             var files = new ArrayList<File>();
-            if (encoded != null) {
-                for (var bytes : encoded) {
-                    var temp = createTempFile("img", ".pdf", temps);
-                    renderImageToPdfFile(null, bytes, temp);
-                    files.add(temp.toFile());
-                }
+            for (var image : images) {
+                var temp = createTempFile("img", ".pdf", temps);
+                image.renderTo(temp);
+                files.add(temp.toFile());
             }
-            if (decoded != null) {
-                for (var image : decoded) {
-                    var temp = createTempFile("img", ".pdf", temps);
-                    renderImageToPdfFile(image, null, temp);
-                    files.add(temp.toFile());
-                }
-            }
-            return mergeFiles(files);
+            return mergeFiles(files, false); // 방금 만든 파일이라 암호·권한을 볼 필요가 없다
         } finally {
             deleteQuietly(temps);
         }
@@ -1812,20 +1798,30 @@ final class S2PdfEngine {
      * Merges PDF files in order through PDFBox's disk-backed cache, so large documents stay off the heap
      * | PDF 파일들을 순서대로 병합한다. PDFBox 디스크 캐시를 써서 큰 문서도 힙을 적게 쓴다
      */
-    private static InputStream mergeFiles(List<File> files) throws IOException {
+    private static InputStream mergeFiles(List<File> files, boolean checkAccess) throws IOException {
         if (files.isEmpty()) {
             throw new IllegalArgumentException("No documents to merge");
         }
         var merger = new PDFMergerUtility();
-        for (var file : files) {
-            assertDocumentAccessible(file, file.getName());
-            merger.addSource(file);
-        }
+        var cache = IOUtils.createTempFileOnlyStreamCache();
+        var opened = new ArrayList<PDDocument>(); // 결과를 저장할 때까지 원본도 열려 있어야 한다
         var result = Files.createTempFile(S2Uuid.generateUuidV7() + "_merged_", ".pdf");
         try {
-            try (var out = new java.io.BufferedOutputStream(Files.newOutputStream(result))) {
-                merger.setDestinationStream(out);
-                merger.mergeDocuments(IOUtils.createTempFileOnlyStreamCache());
+            try (var merged = new PDDocument(cache)) {
+                for (var file : files) {
+                    // 권한 검사와 병합에 같은 문서를 써서 파일마다 한 번만 읽는다
+                    var source = loadForMerge(file);
+                    opened.add(source);
+                    if (checkAccess) {
+                        assertDocumentAccessible(source, file.getName());
+                    }
+                    merger.appendDocument(merged, source);
+                }
+                try (var out = new java.io.BufferedOutputStream(Files.newOutputStream(result))) {
+                    merged.save(out);
+                }
+            } finally {
+                opened.forEach(IOUtils::closeQuietly);
             }
             return new S2ResourceInputStream(new BufferedInputStream(Files.newInputStream(result)), result);
         } catch (IOException | RuntimeException e) {
@@ -2243,10 +2239,21 @@ final class S2PdfEngine {
         try (var doc = Loader.loadPDF(pdfFile, IOUtils.createTempFileOnlyStreamCache())) {
             assertDocumentAccessible(doc, sourceHint);
         } catch (org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException e) {
-            var name = S2Util.isNotEmpty(sourceHint) ? sourceHint : pdfFile.getName();
-            throw new S2LocalizedIOException("Cannot process a password-protected PDF: " + name + " (remove the password and try again)", e,
-                    S2KitMessages.key("s2kit.pdf.passwordProtected"));
+            throw passwordProtected(S2Util.isNotEmpty(sourceHint) ? sourceHint : pdfFile.getName(), e);
         }
+    }
+
+    private static PDDocument loadForMerge(File pdfFile) throws IOException {
+        try {
+            return Loader.loadPDF(pdfFile, IOUtils.createTempFileOnlyStreamCache());
+        } catch (org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException e) {
+            throw passwordProtected(pdfFile.getName(), e);
+        }
+    }
+
+    private static IOException passwordProtected(String name, IOException cause) {
+        return new S2LocalizedIOException("Cannot process a password-protected PDF: " + name + " (remove the password and try again)", cause,
+                S2KitMessages.key("s2kit.pdf.passwordProtected"));
     }
 
     /**
@@ -2355,19 +2362,22 @@ final class S2PdfEngine {
                     true, true)) {
                 contentStream.setGraphicsStateParameters(state);
                 contentStream.transform(shownToPage(box, rotation));
-                float rot = watermark.getRotation();
-                if (rot != 0f) {
-                    float cx = origin[0] + size[0] / 2.0f;
-                    float cy = origin[1] + size[1] / 2.0f;
-                    contentStream.transform(Matrix.getTranslateInstance(cx, cy));
-                    contentStream.transform(Matrix.getRotateInstance(Math.toRadians(rot), 0, 0));
-                    contentStream.transform(Matrix.getTranslateInstance(-size[0] / 2.0f, -size[1] / 2.0f));
-                    contentStream.drawImage(image, 0, 0, size[0], size[1]);
-                } else {
-                    contentStream.drawImage(image, origin[0], origin[1], size[0], size[1]);
-                }
+                drawTurned(contentStream, image, origin, size, watermark.getRotation());
             }
         }
+    }
+
+    /** 이미지를 그 가운데를 중심으로 돌려 그린다 (degrees: 시계 반대 방향, 0 이면 그대로) */
+    private static void drawTurned(PDPageContentStream contentStream, PDImageXObject image, float[] origin, float[] size,
+            float degrees) throws IOException {
+        if (degrees == 0f) {
+            contentStream.drawImage(image, origin[0], origin[1], size[0], size[1]);
+            return;
+        }
+        contentStream.transform(Matrix.getTranslateInstance(origin[0] + size[0] / 2.0f, origin[1] + size[1] / 2.0f));
+        contentStream.transform(Matrix.getRotateInstance(Math.toRadians(degrees), 0, 0));
+        contentStream.transform(Matrix.getTranslateInstance(-size[0] / 2.0f, -size[1] / 2.0f));
+        contentStream.drawImage(image, 0, 0, size[0], size[1]);
     }
 
     /**

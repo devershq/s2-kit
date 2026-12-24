@@ -142,6 +142,8 @@ export class S2Editor {
     this.onChange = opts.onChange || null;
     this.onError = opts.onError || ((error) => window.alert(error && error.notImage ? error.message : this.labels.uploadFailed));
     this.buttons = [];
+    this.destroyed = false;
+    this.uploading = 0; // 올리는 중인 묶음 수 — 붙여넣기를 겹쳐 하면 마지막 것이 끝날 때 표시를 지운다
 
     this.host.classList.add('s2-editor');
     const names = (opts.toolbar || DEFAULT_TOOLBAR).filter((name) => name !== 'image' || this.uploadImage);
@@ -232,9 +234,10 @@ export class S2Editor {
   }
 
   destroy() {
+    this.destroyed = true;
     this.editor.destroy();
     this.host.textContent = ''; // replaceChildren() 은 크롬 86·사파리 14 부터
-    this.host.classList.remove('s2-editor');
+    this.host.classList.remove('s2-editor', 's2-editor-uploading');
   }
 
   /** @private */
@@ -272,7 +275,7 @@ export class S2Editor {
   async _link() {
     const current = this.editor.getAttributes('link').href;
     const answer = await this.promptLink(current);
-    if (answer == null) return;
+    if (answer == null || this.destroyed) return;
     const chain = this.editor.chain().focus().extendMarkRange('link');
     const href = S2Editor.safeLinkUrl(answer);
     (href ? chain.setLink({ href }) : chain.unsetLink()).run();
@@ -302,21 +305,24 @@ export class S2Editor {
   _insertFiles(files, pos, event) {
     if (!files.length || !this.uploadImage) return false;
     if (event) event.preventDefault();
+    this.uploading++;
     this.host.classList.add('s2-editor-uploading');
     (async () => {
       let at = pos;
       for (const file of files) {
+        if (this.destroyed) return; // 올리는 사이 에디터를 없앴으면 남은 사진은 올리지 않는다
         try {
           const src = await this.uploadImage(file);
-          if (src) {
+          if (src && !this.destroyed) {
             this.insertImage(src, null, at);
             at = null; // 두 번째부터는 앞 사진 뒤(커서)에 넣는다
           }
         } catch (error) {
-          this.onError(error);
+          if (!this.destroyed) this.onError(error);
         }
       }
-      this.host.classList.remove('s2-editor-uploading');
+      this.uploading--;
+      if (!this.uploading) this.host.classList.remove('s2-editor-uploading');
     })();
     return true;
   }

@@ -240,6 +240,7 @@ const attach = (element, options) => {
   let busy = false;
   /** 넘긴 뒤 다음 페이지를 기다리는 중이면 제자리로 돌릴 타이머 */
   let leaving = 0;
+  let sliding = 0; // 밀려 나가는 효과가 끝나면 onSwipe 를 부르는 타이머
 
   // ── 미리 보기(peek) — 끄는 방향의 요소를 움직이는 요소 바로 옆(±폭)에 두고 같은 거리만큼 옮긴다.
   // 자리(CSS 변수)는 보이기 시작할 때 한 번만 정하고, 프레임마다는 transform 만 바꾼다(레이아웃 없이 합성만) ──
@@ -377,7 +378,7 @@ const attach = (element, options) => {
     if (o.immediate) {
       o.onSwipe(dir);
     }
-    setTimeout(() => {
+    sliding = setTimeout(() => {
       if (!o.immediate) {
         o.onSwipe(dir);
       }
@@ -551,6 +552,7 @@ const attach = (element, options) => {
         clearTimeout(wheel.timer);
         wheel = null;
       }
+      clearTimeout(sliding); // 밀려 나가는 중에 떼어 내면 onSwipe 를 부르지 않는다
       restore();
     },
     /** 코드로 넘김(버튼 등) — 같은 효과로 */

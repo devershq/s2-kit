@@ -59,11 +59,13 @@ import io.github.devers2.s2util.log.S2Logger;
  * @author devers2
  * @since 2026
  */
-public final class S2WebPushSender {
+public final class S2WebPushSender implements AutoCloseable {
 
     private static final S2Logger logger = S2LogManager.getLogger(S2WebPushSender.class);
     /** VAPID JWT 유효 시간(RFC 8292 — 24시간 이내) */
     private static final Duration JWT_LIFETIME = Duration.ofHours(12);
+    /** 거절 응답 본문의 상한. 넘으면 읽기를 그만두고 실패로 본다 */
+    private static final int MAX_RESPONSE_BYTES = 64 * 1024;
 
     /**
      * Outcome of one send.
@@ -80,7 +82,10 @@ public final class S2WebPushSender {
     private final String privateKey;
     private final String subject;
     private final Clock clock;
-    private final HttpClient http;
+    /** 닫으면 null */
+    private volatile HttpClient http;
+    /** 이 객체가 만든 클라이언트인지 — 받은 것은 닫지 않는다 */
+    private final boolean ownsHttp;
     private final boolean knownServicesOnly;
 
     /** 브라우저 푸시 서비스의 주소: 크롬·삼성 인터넷 등(FCM), 파이어폭스, 엣지, 사파리 */
@@ -100,7 +105,7 @@ public final class S2WebPushSender {
      * @throws IllegalArgumentException 두 키가 한 쌍이 아님
      */
     public S2WebPushSender(String publicKey, String privateKey, String subject) {
-        this(publicKey, privateKey, subject, Clock.systemUTC(), HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), true);
+        this(publicKey, privateKey, subject, Clock.systemUTC(), HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), true, true);
     }
 
     /**
@@ -111,10 +116,11 @@ public final class S2WebPushSender {
      * 부르는 쪽이 {@link #isKnownPushService} 등으로 먼저 확인합니다.
      */
     public S2WebPushSender(String publicKey, String privateKey, String subject, Clock clock, HttpClient http) {
-        this(publicKey, privateKey, subject, clock, http, false);
+        this(publicKey, privateKey, subject, clock, http, false, false);
     }
 
-    private S2WebPushSender(String publicKey, String privateKey, String subject, Clock clock, HttpClient http, boolean knownServicesOnly) {
+    private S2WebPushSender(String publicKey, String privateKey, String subject, Clock clock, HttpClient http, boolean knownServicesOnly,
+            boolean ownsHttp) {
         if (!S2WebPush.isPair(publicKey, privateKey)) {
             throw new IllegalArgumentException("Web push public and private keys are not a P-256 key pair");
         }
@@ -124,6 +130,31 @@ public final class S2WebPushSender {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.http = Objects.requireNonNull(http, "http");
         this.knownServicesOnly = knownServicesOnly;
+        this.ownsHttp = ownsHttp;
+    }
+
+    /**
+     * Lets go of the HTTP client this sender made so its thread and connections end; a client passed to the constructor is left
+     * open. Call it when a web application stops but the JVM keeps running (WAR redeployment); a Spring bean is closed
+     * automatically. Sending after this returns {@link Result#FAILED}.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 이 발송기가 만든 HTTP 클라이언트를 놓아 내부 스레드와 연결이 끝나게 합니다. 생성자로 받은 클라이언트는 닫지 않습니다. JVM 은 두고 웹
+     * 앱만 멈출 때(WAR 재배포) 부르며, Spring 빈이면 저절로 불립니다. 닫은 뒤에 보내면 {@link Result#FAILED} 입니다.
+     */
+    @Override
+    public void close() {
+        var client = http;
+        http = null;
+        // JDK 21 부터 HttpClient 를 닫을 수 있다. 그 아래에서는 아무도 참조하지 않으면 내부 스레드가 끝난다
+        if (ownsHttp && (Object) client instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Exception e) {
+                logger.warn("Cannot close the web push HTTP client: {}", e.toString());
+            }
+        }
     }
 
     /**
@@ -188,6 +219,11 @@ public final class S2WebPushSender {
             logger.warn("Web push refused: the endpoint is not a known browser push service");
             return Result.FAILED;
         }
+        HttpClient client = http;
+        if (client == null) {
+            logger.warn("Web push refused: the sender is closed");
+            return Result.FAILED;
+        }
         try {
             URI uri = URI.create(endpoint);
             String audience = uri.getScheme() + "://" + uri.getRawAuthority();
@@ -201,7 +237,11 @@ public final class S2WebPushSender {
                     .header("Authorization", S2WebPush.vapidAuthorization(audience, subject, expires, publicKey, privateKey))
                     .POST(HttpRequest.BodyPublishers.ofByteArray(S2WebPush.encrypt(payload, p256dh, auth)))
                     .build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = client.send(request, info -> {
+                // 본문은 거절 사유를 로그에 남길 때만 쓰므로 그 밖에는 받지 않고 버린다
+                var ignored = info.statusCode() / 100 == 2 || info.statusCode() == 404 || info.statusCode() == 410;
+                return ignored ? HttpResponse.BodySubscribers.replacing("") : S2RestApiUtil.limitedText(MAX_RESPONSE_BYTES);
+            });
             int status = response.statusCode();
             if (status >= 200 && status < 300) {
                 return Result.SENT;

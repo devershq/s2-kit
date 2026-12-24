@@ -549,7 +549,7 @@ byte[] png = canvas.toPng();
 `s2.push.sw.js` 를 불러 아래 JSON 을 알림으로 띄웁니다.
 
 ```java
-S2WebPushSender sender = new S2WebPushSender(publicKey, privateKey, "mailto:admin@example.com"); // 스레드 안전 — 하나를 나눠 씀
+S2WebPushSender sender = new S2WebPushSender(publicKey, privateKey, "mailto:admin@example.com"); // 스레드 안전 — 하나를 나눠 쓰고 앱이 멈출 때 close()
 byte[] json = "{\"title\":\"끝났어요\",\"body\":\"…\",\"url\":\"/items/1\"}".getBytes(UTF_8);
 switch (sender.send(endpoint, p256dh, auth, json, Duration.ofHours(24))) {
     case SENT -> { }

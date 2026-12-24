@@ -20,7 +20,8 @@
  */
 package io.github.devers2.s2kit.support;
 
-import java.util.ArrayList;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -31,6 +32,10 @@ import java.util.regex.Pattern;
  * @since 2020. 07. 08.
  */
 public class S2MarkupUtil {
+
+    /** 닫는 태그가 없는 HTML 요소 */
+    private static final Set<String> VOID_TAGS = Set.of("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+            "param", "source", "track", "wbr");
 
     // private static final S2Logger logger = S2LogManager.getLogger(S2MarkupUtil.class);
 
@@ -180,9 +185,14 @@ public class S2MarkupUtil {
         var sb = new StringBuilder();
         var lastAppendEnd = 0;
         var depth = 0;
+        // 닫는 태그가 없는 요소(img 등)는 그 태그만 지운다 — 닫히지 않은 태그로 보면 뒤의 본문이 모두 사라진다
+        var isVoid = VOID_TAGS.contains(removeTagName.toLowerCase(Locale.ROOT));
 
         while (tagMatcher.find()) {
-            if (!tagMatcher.group().startsWith("</")) {
+            if (isVoid) {
+                sb.append(markupString, lastAppendEnd, tagMatcher.start());
+                lastAppendEnd = tagMatcher.end();
+            } else if (!tagMatcher.group().startsWith("</")) {
                 if (depth == 0) {
                     sb.append(markupString, lastAppendEnd, tagMatcher.start());
                 }
@@ -226,44 +236,32 @@ public class S2MarkupUtil {
         // 태그명은 정규식 메타문자가 섞여 들어와도 리터럴로만 매칭되도록 이스케이프한다.
         var quotedTagName = Pattern.quote(removeTagName);
 
-        // 완전한 태그 쌍을 찾는 정규식 (줄바꿈 포함)
-        var completeTagRegex = "(?s)<" + quotedTagName + "\\b[^>]*>.*?</" + quotedTagName + ">";
-        var completePattern = Pattern.compile(completeTagRegex);
-        var completeMatcher = completePattern.matcher(markupString);
-
-        // 완전한 태그의 위치를 저장
-        var completeTagPositions = new ArrayList<int[]>();
-        while (completeMatcher.find()) {
-            completeTagPositions.add(new int[] { completeMatcher.start(), completeMatcher.end() });
-        }
-
         // 모든 태그를 찾는 정규식
         var allTagRegex = "<" + quotedTagName + "\\b[^>]*>|</" + quotedTagName + ">";
-        var allTagPattern = Pattern.compile(allTagRegex);
-        var allTagMatcher = allTagPattern.matcher(markupString);
+        var allTagMatcher = Pattern.compile(allTagRegex).matcher(markupString);
 
-        var result = new StringBuilder(markupString);
-        int offset = 0;
-
+        // 완전한 쌍: 여는 태그부터 그 뒤 첫 닫는 태그까지. 쌍 안의 태그는 그대로 둔다.
+        // 쌍과 태그 모두 앞에서부터 차례로 나오므로 지금 보는 쌍 하나만 기억하며 한 번 훑는다.
+        var openMatcher = Pattern.compile("<" + quotedTagName + "\\b[^>]*>").matcher(markupString);
+        var closeTag = "</" + removeTagName + ">";
+        int pairStart = 0;
+        int pairEnd = 0;
+        var result = new StringBuilder(markupString.length());
+        int copied = 0; // 여기까지 result 에 옮겼음
         while (allTagMatcher.find()) {
-            int start = allTagMatcher.start() - offset;
-            int end = allTagMatcher.end() - offset;
-            boolean isComplete = false;
-
-            // 현재 태그가 완전한 태그의 일부인지 확인
-            for (int[] position : completeTagPositions) {
-                if (allTagMatcher.start() >= position[0] && allTagMatcher.end() <= position[1]) {
-                    isComplete = true;
-                    break;
-                }
+            while (pairEnd < allTagMatcher.end()) {
+                int close = openMatcher.find(pairEnd) ? markupString.indexOf(closeTag, openMatcher.end()) : -1;
+                // 더는 쌍이 없으면 남은 태그는 모두 불완전하다
+                pairStart = close < 0 ? markupString.length() : openMatcher.start();
+                pairEnd = close < 0 ? markupString.length() : close + closeTag.length();
             }
-
             // 불완전한 태그만 제거
-            if (!isComplete) {
-                result.delete(start, end);
-                offset += (end - start);
+            if (allTagMatcher.start() < pairStart) {
+                result.append(markupString, copied, allTagMatcher.start());
+                copied = allTagMatcher.end();
             }
         }
+        result.append(markupString, copied, markupString.length());
 
         return result.toString();
     }

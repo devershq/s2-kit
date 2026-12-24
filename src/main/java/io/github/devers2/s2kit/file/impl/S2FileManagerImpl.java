@@ -68,11 +68,22 @@ public class S2FileManagerImpl implements FileManager {
      */
     @Override
     public long writeFile(InputStream fileData, String savePath, String saveName, boolean overwrite) {
-        if (fileData == null || savePath == null || savePath.isBlank()) {
+        if (fileData == null) {
             throw new IllegalArgumentException("fileData and savePath are required");
         }
-        var target = resolveSafePath(savePath, saveName);
+        // 경로가 잘못됐을 때도 스트림을 닫도록 검사를 try 안에서 한다
         try (var in = fileData) {
+            if (savePath == null || savePath.isBlank()) {
+                throw new IllegalArgumentException("fileData and savePath are required");
+            }
+            return write(in, resolveSafePath(savePath, saveName), overwrite);
+        } catch (IOException e) {
+            throw saveFailed(savePath, saveName, e);
+        }
+    }
+
+    private static long write(InputStream in, Path target, boolean overwrite) {
+        try {
             Files.createDirectories(target.getParent());
             if (overwrite) {
                 return replace(in, target);
@@ -83,15 +94,19 @@ public class S2FileManagerImpl implements FileManager {
             } catch (FileAlreadyExistsException e) {
                 throw new S2FileExistsException("File already exists: " + target, e,
                         S2KitMessages.key("s2kit.file.exists", target.getFileName()));
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 // Remove the partial file this call created | 이 호출이 만든 불완전한 파일 삭제
                 Files.deleteIfExists(target);
                 throw e;
             }
         } catch (IOException e) {
-            throw new S2RuntimeException("Cannot save the file: " + target + " (" + e.getMessage() + ")", e,
-                    S2KitMessages.key("s2kit.file.saveFailed", target.getFileName()));
+            throw saveFailed(target, target.getFileName(), e);
         }
+    }
+
+    private static S2RuntimeException saveFailed(Object target, Object name, IOException e) {
+        return new S2RuntimeException("Cannot save the file: " + target + " (" + e.getMessage() + ")", e,
+                S2KitMessages.key("s2kit.file.saveFailed", name));
     }
 
     /** 임시 파일에 다 쓴 뒤 대상을 바꾼다. createTempFile 은 권한을 소유자 전용(0600)으로 만들므로 쓰지 않는다. */

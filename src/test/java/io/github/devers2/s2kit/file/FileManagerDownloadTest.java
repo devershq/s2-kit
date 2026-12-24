@@ -52,6 +52,17 @@ class FileManagerDownloadTest {
             exchange.sendResponseHeaders(404, -1);
             exchange.close();
         });
+        server.createContext("/cut", exchange -> { // 크기를 1000 으로 알리고 도중에 끊는다
+            exchange.sendResponseHeaders(200, 1000);
+            exchange.getResponseBody().write(new byte[10]);
+            exchange.getResponseBody().flush();
+            exchange.close();
+        });
+        server.createContext("/unknown-size", exchange -> {
+            exchange.sendResponseHeaders(200, 0); // chunked
+            exchange.getResponseBody().write(new byte[100]);
+            exchange.close();
+        });
         server.start();
     }
 
@@ -98,5 +109,58 @@ class FileManagerDownloadTest {
         assertThrows(S2RuntimeException.class,
                 () -> FileManager.downloadRemoteFile(url("/file"), save.toString(), "../escaped.txt"));
         assertFalse(Files.exists(dir.resolve("escaped.txt")));
+    }
+
+    // 연결이 끊겨도 HttpURLConnection 은 정상적인 끝으로 알려, 받다 만 파일이 성공으로 저장됐다
+    @Test
+    void aCutDownloadFailsAndLeavesNoFile() {
+        var e = assertThrows(S2RuntimeException.class, () -> FileManager.downloadRemoteFile(url("/cut"), dir.toString(), "cut.bin"));
+        assertTrue(e.getMessage().startsWith("Cannot download"), e.getMessage());
+        assertFalse(Files.exists(dir.resolve("cut.bin")));
+    }
+
+    @Test
+    void refusesMoreThanTheGivenSize() {
+        for (var path : new String[] { "/file", "/unknown-size" }) {
+            assertThrows(S2RuntimeException.class,
+                    () -> FileManager.downloadRemoteFile(url(path), dir.toString(), "big.bin", null, 6), path);
+            assertFalse(Files.exists(dir.resolve("big.bin")), path);
+        }
+        FileManager.downloadRemoteFile(url("/file"), dir.toString(), "exact.bin", null, 7);
+        FileManager.downloadRemoteFile(url("/unknown-size"), dir.toString(), "exact2.bin", null, 100);
+        assertTrue(Files.exists(dir.resolve("exact.bin")) && Files.exists(dir.resolve("exact2.bin")));
+        assertThrows(IllegalArgumentException.class,
+                () -> FileManager.downloadRemoteFile(url("/file"), dir.toString(), "n.bin", null, -1));
+    }
+
+    // 구현이 스트림을 닫기 전에 실패하면 원본 파일이 열린 채로 남았다
+    @Test
+    void writingALocalFileAlwaysClosesIt() throws IOException {
+        var source = Files.writeString(dir.resolve("source.txt"), "x");
+        var opened = new java.util.concurrent.atomic.AtomicReference<java.io.InputStream>();
+        FileManager failing = new FileManager() {
+            @Override
+            public boolean isRemote() {
+                return false;
+            }
+
+            @Override
+            public long writeFile(java.io.InputStream data, String savePath, String saveName, boolean overwrite) {
+                opened.set(data);
+                throw new S2RuntimeException("refused");
+            }
+
+            @Override
+            public java.io.InputStream readFile(String savePath, String saveName) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void deleteFile(String savePath, String saveName) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        assertThrows(S2RuntimeException.class, () -> failing.writeFile(source, "d", "n", false, null));
+        assertThrows(IOException.class, () -> opened.get().read());
     }
 }

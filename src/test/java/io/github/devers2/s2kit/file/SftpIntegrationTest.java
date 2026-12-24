@@ -161,6 +161,17 @@ class SftpIntegrationTest {
         assertEquals("same.txt은(는) 이미 있는 파일입니다.",
                 io.github.devers2.s2util.message.S2Localizable.findLocalizedMessage(e, java.util.Locale.KOREAN).orElseThrow());
         assertEquals("one", stored.get(), "a refused write must not change the file");
+        assertTrue(e instanceof S2FileExistsException, "callers can tell it apart: " + e.getClass());
+
+        // 경로가 잘못돼 저장하지 못해도 받은 스트림은 약속대로 닫는다
+        var closed = new java.util.concurrent.atomic.AtomicBoolean();
+        assertThrows(S2RuntimeException.class, () -> files.writeFile(new java.io.FilterInputStream(data("x")) {
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        }, savePath, "../escape.txt"));
+        assertTrue(closed.get(), "the stream must be closed when the path is refused");
 
         assertEquals(5, files.writeFile(data("three"), savePath, "same.txt", true));
         assertEquals("three", stored.get());
@@ -419,6 +430,96 @@ class SftpIntegrationTest {
                 sftp.deleteFile("/upload/2026", "a.txt");
                 assertFalse(Files.exists(root.resolve("upload/2026/a.txt")));
             }
+        }
+
+        // JSch 는 경로의 '*'·'?' 를 와일드카드로 읽어, 하나만 맞으면 다른 파일을 읽거나 지웠다
+        @Test
+        void wildcardCharactersInNamesAreLiteral() throws IOException {
+            var source = Files.writeString(Files.createTempFile("s2kit-", ".txt"), "resumable");
+            try (var sftp = manager(knownHosts.toString(), false)) {
+                sftp.writeFile(data("other"), "/glob", "계약서1.txt");
+                assertThrows(S2RuntimeException.class, () -> sftp.readFile("/glob", "계약서?.txt"));
+                sftp.deleteFile("/glob", "*.txt");
+                assertTrue(Files.exists(root.resolve("glob/계약서1.txt")), "a pattern must not delete another file");
+
+                for (var name : List.of("계약서?.txt", "*.txt", "[a]?*.txt", "d?r*/x.txt")) {
+                    assertEquals(4, sftp.writeFile(data("mine"), "/glob", name), name);
+                    assertEquals("mine", Files.readString(root.resolve("glob").resolve(name)), name);
+                    assertThrows(S2FileExistsException.class, () -> sftp.writeFile(data("again"), "/glob", name), name);
+                    try (var in = sftp.readFile("/glob", name)) {
+                        assertEquals("mine", new String(in.readAllBytes(), StandardCharsets.UTF_8), name);
+                    }
+                    assertEquals(9, sftp.writeFile(source, "/glob", name, true, "key1"), name);
+                    assertEquals("resumable", Files.readString(root.resolve("glob").resolve(name)), name);
+                    sftp.deleteFile("/glob", name);
+                    assertFalse(Files.exists(root.resolve("glob").resolve(name)), name);
+                }
+                assertEquals("other", Files.readString(root.resolve("glob/계약서1.txt")));
+            } finally {
+                Files.delete(source);
+            }
+        }
+
+        private JschSessionFactory factory(int maxTotal, int maxWaitMillis) {
+            return new JschSessionFactory("127.0.0.1", server.getPort(), USER, null, null, PASSWORD, maxTotal, 0, maxWaitMillis,
+                    knownHosts.toString(), false);
+        }
+
+        // 풀을 다시 만든 뒤 반납한 세션은 새 풀이 모르는 객체라 조용히 무시되어 연결이 끝까지 남았다
+        @Test
+        void sessionsFromAReplacedPoolAreClosedWhenReturned() throws Exception {
+            var baseline = openConnections.get();
+            var factory = factory(4, 3000);
+            var returned = factory.getSession();
+            var discarded = factory.getSession();
+            factory.forceResetPool();
+            assertTrue(returned.isConnected(), "a session in use survives the reset");
+            factory.returnSession(returned);
+            factory.discardSession(discarded);
+            assertFalse(returned.isConnected());
+            assertFalse(discarded.isConnected());
+
+            var current = factory.getSession();
+            factory.returnSession(current);
+            assertTrue(current.isConnected(), "the current pool keeps its session");
+            factory.returnSession(current); // 두 번 반납해도 다른 곳이 빌릴 수 있는 세션이 되지 않는다
+            factory.close();
+            awaitConnectionsAtMost(baseline);
+        }
+
+        // 기다리다 시간이 다 된 직후 세션이 반납되면 사용 중인 수가 상한보다 적어 보여, 멀쩡한 풀을 다시 만들었다
+        @Test
+        void anOverloadedPoolIsNotReplaced() throws Exception {
+            var baseline = resetPeak();
+            var factory = factory(1, 300);
+            var executor = Executors.newFixedThreadPool(6);
+            var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+            try {
+                var futures = new java.util.ArrayList<Future<?>>();
+                for (var i = 0; i < 6; i++) {
+                    futures.add(executor.submit(() -> {
+                        while (System.nanoTime() < deadline) {
+                            com.jcraft.jsch.Session session = null;
+                            try {
+                                session = factory.getSession();
+                                Thread.sleep(310);
+                            } catch (Exception busy) {
+                                // 과부하이므로 얻지 못하는 것은 정상
+                            } finally {
+                                factory.returnSession(session);
+                            }
+                        }
+                    }));
+                }
+                for (var future : futures) {
+                    future.get(60, TimeUnit.SECONDS);
+                }
+            } finally {
+                executor.shutdownNow();
+                factory.close();
+            }
+            assertEquals(1, peakConnections.get() - baseline, "only one connection for a pool of one");
+            awaitConnectionsAtMost(baseline);
         }
 
         // 만든 폴더를 기억하는 동안 서버에서 그 폴더가 지워지면, 기억이 만료될 때까지(기본 5분) 업로드가 계속 실패했다

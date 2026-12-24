@@ -3,6 +3,7 @@ package io.github.devers2.s2kit.support;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URL;
@@ -390,5 +391,130 @@ class S2SupportFixesTest {
         var bottom = new java.awt.Color(drawn.getRGB(20, 70));
         assertTrue(top.getRed() > 200 && top.getBlue() < 60, "top " + top);
         assertTrue(bottom.getBlue() > 200 && bottom.getRed() < 60, "bottom " + bottom);
+    }
+
+    /** 닫혔는지 기억하고, 정해 둔 예외를 읽거나 닫을 때 던지는 스트림 */
+    private static final class Tracked extends java.io.InputStream {
+        private final RuntimeException onRead;
+        private final RuntimeException onClose;
+        private boolean closed;
+
+        Tracked(RuntimeException onRead, RuntimeException onClose) {
+            this.onRead = onRead;
+            this.onClose = onClose;
+        }
+
+        @Override
+        public int read() {
+            if (onRead != null) {
+                throw onRead;
+            }
+            return -1;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            if (onClose != null) {
+                throw onClose;
+            }
+        }
+    }
+
+    // 도중에 실패하면 아직 차례가 오지 않은 입력 스트림이 열린 채로 남았다
+    @Test
+    void zipFilesClosesEveryInputWhenOneFails() {
+        var inputs = List.of(new Tracked(null, null), new Tracked(new IllegalStateException("broken"), null), new Tracked(null, null));
+        var entries = new java.util.ArrayList<Map.Entry<String, java.io.InputStream>>();
+        for (var input : inputs) {
+            entries.add(Map.entry("f" + entries.size(), input));
+        }
+        assertThrows(IllegalStateException.class, () -> S2FileUtil.zipFiles(entries, new ByteArrayOutputStream()));
+        assertTrue(inputs.stream().allMatch(input -> input.closed));
+    }
+
+    // 닫을 때 IOException 이 아닌 예외가 나면 그 뒤의 정리(임시 파일 삭제)가 빠졌다
+    @Test
+    void cleanupSurvivesARuntimeExceptionFromClose() throws IOException {
+        var temp = Files.writeString(dir.resolve("held.tmp"), "x");
+        new io.github.devers2.s2kit.file.S2ResourceInputStream(new Tracked(null, new IllegalStateException("close")), temp).close();
+        assertTrue(Files.notExists(temp));
+    }
+
+    // 정렬 기준 값을 비교할 때마다 리플렉션으로 다시 읽었다
+    @Test
+    void listSortReadsEachKeyOnce() {
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var rows = new java.util.ArrayList<Map<String, Object>>();
+        for (var i = 0; i < 200; i++) {
+            var value = (i * 37) % 200;
+            rows.add(new java.util.HashMap<>(Map.of("n", value)) {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public Object get(Object key) {
+                    reads.incrementAndGet();
+                    return super.get(key);
+                }
+            });
+        }
+        var sorted = S2CollectionUtil.listSort(rows, "n", "DESC");
+        assertTrue(reads.get() <= 400, "reads " + reads.get());
+        assertEquals(199, sorted.get(0).get("n"));
+        assertEquals(0, sorted.get(199).get("n"));
+    }
+
+    // 큰 사진을 많이 줄일 때 낮은 해상도로 읽어도 결과 크기와 방향은 같아야 한다
+    @Test
+    void largeReductionsKeepTheExactSize() throws IOException {
+        var source = dir.resolve("big.png");
+        var picture = new BufferedImage(1001, 503, BufferedImage.TYPE_INT_RGB);
+        for (var x = 0; x < 500; x++) {
+            for (var y = 0; y < 503; y++) {
+                picture.setRGB(x, y, 0xff0000);
+            }
+        }
+        ImageIO.write(picture, "png", source.toFile());
+        for (var size : new int[][] { { 77, 1000, 77, 39 }, { 333, 100, 199, 100 }, { 5000, 5000, 1001, 503 }, { 1, 1, 1, 1 } }) {
+            try (var in = Files.newInputStream(source)) {
+                var resized = S2ImageUtil.imageResize(in, size[0], size[1], true);
+                assertEquals(size[2] + "x" + size[3], resized.getWidth() + "x" + resized.getHeight());
+                if (size[2] > 10) {
+                    assertTrue(new java.awt.Color(resized.getRGB(size[2] / 4, size[3] / 2)).getRed() > 200);
+                    assertTrue(new java.awt.Color(resized.getRGB(size[2] * 3 / 4, size[3] / 2)).getRed() < 50);
+                }
+            }
+            try (var in = Files.newInputStream(source)) {
+                var stretched = S2ImageUtil.imageResize(in, 90, null, false);
+                assertEquals("90x503", stretched.getWidth() + "x" + stretched.getHeight());
+            }
+        }
+    }
+
+    // 건너뛰어 읽은 그림을 그대로 쓰면 가는 줄무늬가 한 가지 색으로 뭉개진다
+    @Test
+    void halvingAnImageBlendsPixelsInsteadOfDroppingThem() throws IOException {
+        var stripes = new BufferedImage(400, 400, BufferedImage.TYPE_INT_RGB);
+        for (var x = 1; x < 400; x += 2) {
+            for (var y = 0; y < 400; y++) {
+                stripes.setRGB(x, y, 0xffffff);
+            }
+        }
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(stripes, "png", png);
+        var half = S2ImageUtil.imageResize(new ByteArrayInputStream(png.toByteArray()), 200, 200, true);
+        for (var x = 10; x < 190; x++) {
+            var red = new java.awt.Color(half.getRGB(x, 100)).getRed();
+            assertTrue(red > 100 && red < 156, "x=" + x + " red=" + red);
+        }
+    }
+
+    // 값에 든 '?' 를 주소와 쿼리의 경계로 읽었다
+    @Test
+    void aQuestionMarkInAValueIsNotASeparator() {
+        assertEquals("1", S2QueryStringUtil.getQueryStringParameter("a=1&b=why?", "a"));
+        assertEquals("why?", S2QueryStringUtil.getQueryStringParameter("a=1&b=why?", "b"));
+        assertEquals("2", S2QueryStringUtil.getQueryStringParameter("/list;jsessionid=1?a=2", "a"));
+        assertEquals("a=1&b=why%3F&c=3", S2QueryStringUtil.queryStringFromEntries("a=1&b=why?", Map.entry("c", "3")));
     }
 }

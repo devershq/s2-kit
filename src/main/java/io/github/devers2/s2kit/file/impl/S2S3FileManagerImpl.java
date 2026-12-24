@@ -21,10 +21,12 @@
 package io.github.devers2.s2kit.file.impl;
 
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.Objects;
 
 import io.github.devers2.s2kit.file.FileManager;
 import io.github.devers2.s2kit.support.S2FileUtil;
+import io.github.devers2.s2kit.support.S2StreamUtil;
 
 /**
  * {@link FileManager} that stores files as objects in AWS S3 or any S3-compatible store (Oracle Cloud Object Storage,
@@ -128,7 +130,35 @@ public class S2S3FileManagerImpl implements FileManager, AutoCloseable {
         if (fileData == null) {
             throw new IllegalArgumentException("fileData is required");
         }
-        return engine.write(fileData, objectKey(savePath, saveName), saveName, overwrite);
+        String key;
+        try {
+            key = objectKey(savePath, saveName);
+        } catch (RuntimeException e) {
+            S2StreamUtil.closeStream(fileData); // 경로가 잘못돼도 약속대로 닫는다
+            throw e;
+        }
+        return engine.write(fileData, key, saveName, overwrite);
+    }
+
+    /**
+     * Stores a local file as an object, sending it directly instead of copying it to a temporary file first. An interrupted
+     * upload is not resumed: a failed call stores nothing, and the next one sends the whole file.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 로컬 파일을 임시 파일에 옮겨 담지 않고 바로 보내 객체로 저장한다. 이어 쓰기는 하지 않는다 — 실패하면 아무것도 저장되지 않고,
+     * 다음 호출이 처음부터 다시 보낸다.
+     *
+     * @param source    Local file | 로컬 파일
+     * @param savePath  Relative folder | 상대 폴더
+     * @param saveName  File name | 파일명
+     * @param overwrite Replace an existing object | 있는 객체를 바꿀지
+     * @param resumeKey Not used | 쓰지 않음
+     * @return Stored size in bytes | 저장한 크기 (바이트)
+     */
+    @Override
+    public long writeFile(Path source, String savePath, String saveName, boolean overwrite, String resumeKey) {
+        return engine.write(source, objectKey(savePath, saveName), saveName, overwrite);
     }
 
     /**

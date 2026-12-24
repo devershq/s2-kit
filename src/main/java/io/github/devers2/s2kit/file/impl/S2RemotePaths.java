@@ -20,10 +20,12 @@
  */
 package io.github.devers2.s2kit.file.impl;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
 import io.github.devers2.s2kit.support.S2FileUtil;
+import io.github.devers2.s2kit.support.S2StreamUtil;
 
 /**
  * Remote path rules shared by the two SFTP managers (JSch and Spring). Internal: not meant to be used by applications.
@@ -37,6 +39,23 @@ import io.github.devers2.s2kit.support.S2FileUtil;
 public final class S2RemotePaths {
 
     private S2RemotePaths() {
+    }
+
+    /**
+     * 저장할 원격 경로를 정한다. 경로가 잘못됐으면 저장이 닫기로 한 {@code data} 를 닫고 예외를 던진다.
+     *
+     * @param data     저장할 데이터 (null 허용)
+     * @param savePath 저장 경로
+     * @param saveName 저장할 파일명
+     * @return {@link S2FileUtil#resolveRemoteWithin}이 돌려준 경로
+     */
+    public static String resolveForWrite(InputStream data, String savePath, String saveName) {
+        try {
+            return S2FileUtil.resolveRemoteWithin(savePath, saveName);
+        } catch (RuntimeException e) {
+            S2StreamUtil.closeStream(data);
+            throw e;
+        }
     }
 
     /**

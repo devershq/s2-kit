@@ -90,7 +90,7 @@ public class S2ImageUtil {
         var sourceExtension = S2FileUtil.getExtension(sourceFile, true);
         var resultPath = targetPath(sourceFile, newFilePath, newFileName);
         try {
-            var image = resize(readImage(sourceFile), maxWidth, maxHeight, isFixedRate);
+            var image = readUpright(Files.readAllBytes(sourceFile), maxWidth, maxHeight, isFixedRate);
             // 형식을 지정했으면 원본 형식으로는 저장해 보지 않는다 (ImageIO 가 쓰지 못하는 형식도 바꿀 수 있게)
             var hasNewExtension = newFileExtension != null && !newFileExtension.isBlank();
             var resultExtension = hasNewExtension ? newFileExtension.toLowerCase(Locale.ROOT) : sourceExtension;
@@ -154,8 +154,7 @@ public class S2ImageUtil {
         Objects.requireNonNull(imageInputStream, "imageInputStream");
         try {
             var bytes = S2StreamUtil.streamToByteArray(imageInputStream, false);
-            var image = readUpright(bytes);
-            return resize(image, maxWidth, maxHeight, isFixedRate);
+            return readUpright(bytes, maxWidth, maxHeight, isFixedRate);
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot resize the image", e);
         }
@@ -579,11 +578,24 @@ public class S2ImageUtil {
 
     /** Reads an image turned upright per its EXIF orientation | EXIF 방향대로 바로 세워 읽음 */
     static BufferedImage readUpright(byte[] bytes) throws IOException {
-        return applyOrientation(readImage(new ByteArrayInputStream(bytes)), exifOrientation(bytes));
+        return readUpright(bytes, null, null, true);
+    }
+
+    /**
+     * 바로 세우고 크기 제한 안에 맞춰 읽는다. 많이 줄일 때는 1/2, 1/4 … 로 읽어 큰 사진을 통째로 메모리에 풀지 않는다.
+     */
+    private static BufferedImage readUpright(byte[] bytes, Integer maxWidth, Integer maxHeight, boolean isFixedRate)
+            throws IOException {
+        var orientation = exifOrientation(bytes);
+        var quarter = orientation >= 5; // 옆으로 누워 저장된 사진은 제한도 바꿔 적용한다
+        var image = readImage(new ByteArrayInputStream(bytes), quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight,
+                isFixedRate);
+        return applyOrientation(image, orientation);
     }
 
     /** Reads the declared size first and refuses huge images before decoding | 선언된 크기를 먼저 읽어 거대한 이미지는 디코딩 전에 거부 */
-    private static BufferedImage readImage(InputStream in) throws IOException {
+    private static BufferedImage readImage(InputStream in, Integer maxWidth, Integer maxHeight, boolean isFixedRate)
+            throws IOException {
         try (var imageInput = ImageIO.createImageInputStream(in)) {
             var readers = imageInput == null ? null : ImageIO.getImageReaders(imageInput);
             if (readers == null || !readers.hasNext()) {
@@ -600,16 +612,27 @@ public class S2ImageUtil {
                             + pixels + " pixels, limit " + MAX_PIXELS + ")",
                             S2KitMessages.key("s2kit.image.tooLarge"));
                 }
-                return reader.read(0);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                var target = targetSize(width, height, maxWidth, maxHeight, isFixedRate);
+                var param = reader.getDefaultReadParam();
+                param.setSourceSubsampling(readStep(width, target[0]), readStep(height, target[1]), 0, 0);
+                return resize(reader.read(0, param), target[0], target[1], false);
             } finally {
                 reader.dispose();
             }
         }
     }
 
-    private static BufferedImage resize(BufferedImage image, Integer maxWidth, Integer maxHeight, boolean isFixedRate) {
-        int width = image.getWidth();
-        int height = image.getHeight();
+    /**
+     * 몇 픽셀마다 하나씩 읽을지. 건너뛰어 읽은 그림은 보간이 되지 않아 글자·가는 선이 깨지므로, 목표의 2배 이상을 읽고 나머지는 보간으로 줄인다.
+     */
+    private static int readStep(int size, int target) {
+        return Math.max(1, Integer.highestOneBit(size / target / 2));
+    }
+
+    /** 제한 안에 들어가는 너비·높이 (키우지 않음) */
+    private static int[] targetSize(int width, int height, Integer maxWidth, Integer maxHeight, boolean isFixedRate) {
         int newWidth = width;
         int newHeight = height;
         if (isFixedRate) {
@@ -630,6 +653,15 @@ public class S2ImageUtil {
                 newHeight = Math.max(1, maxHeight);
             }
         }
+        return new int[] { newWidth, newHeight };
+    }
+
+    private static BufferedImage resize(BufferedImage image, Integer maxWidth, Integer maxHeight, boolean isFixedRate) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        var target = targetSize(width, height, maxWidth, maxHeight, isFixedRate);
+        int newWidth = target[0];
+        int newHeight = target[1];
         if (newWidth == width && newHeight == height) {
             return image;
         }

@@ -225,7 +225,7 @@ public class S2PaginationInfo<T> {
      * 전체 페이지 개수
      */
     public final int getTotalPageCount() {
-        return (int) ((this.getTotalRecordCount() - 1) / this.getPageUnit() + 1);
+        return (int) (Math.max(0, this.getTotalRecordCount() - 1) / this.getPageUnit() + 1);
     }
 
     /**

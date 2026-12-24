@@ -79,13 +79,18 @@ class S2FileUtilTypeTest {
         return out.toByteArray();
     }
 
-    /** An OLE header and a stream name in UTF-16 across the 64KB scan boundary | OLE 머리말 + 64KB 경계에 걸친 UTF-16 스트림 이름 */
+    /** An OLE header and a directory entry (128 bytes) past the first 64KB | OLE 머리말 + 첫 64KB 뒤의 목록 항목(128 바이트) */
     private static byte[] ole(String streamName) {
         var head = new byte[] { (byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1 };
         var name = streamName.getBytes(StandardCharsets.UTF_16LE);
-        var out = new byte[70_000 + name.length];
+        var out = new byte[70_144];
         System.arraycopy(head, 0, out, 0, head.length);
-        System.arraycopy(name, 0, out, 65_530, name.length);
+        var entry = 65_536 + 128;
+        System.arraycopy(name, 0, out, entry, name.length);
+        out[entry + 64] = (byte) (name.length + 2);
+        out[entry + 66] = 2; // 스트림
+        // 본문에 적힌 이름은 목록 항목이 아니다
+        System.arraycopy("FileHeader".getBytes(StandardCharsets.UTF_16LE), 0, out, 1_000, 20);
         return out;
     }
 
@@ -116,7 +121,7 @@ class S2FileUtilTypeTest {
                 new Case(zip("Contents/content.hpf", "x", "version.xml", "x"), "hwpx"),
                 new Case(zip("mimetype", "application/vnd.oasis.opendocument.text", "content.xml", "x"), "odt"),
                 new Case(zip("readme.txt", "x"), "zip"),
-                new Case(ole("HwpSummaryInformation"), "hwp"),
+                new Case(ole("\u0005HwpSummaryInformation"), "hwp"),
                 new Case(ole("FileHeader"), "hwp"),
                 new Case(ole("WordDocument"), "doc"),
                 new Case(ole("Workbook"), "xls"),
@@ -128,6 +133,36 @@ class S2FileUtilTypeTest {
             Files.write(file, c.content());
             assertEquals(c.extension(), S2FileUtil.detectExtension(file), "file: " + c.extension());
         }
+    }
+
+    // 메모리의 ZIP 은 항목마다 압축을 풀며 훑어, 작은 압축 폭탄이 CPU 를 오래 썼다. 목록만 읽으면 내용이 깨져 있어도 판별된다
+    @Test
+    void zipContentIsNotInflated() throws IOException {
+        var content = zip("word/document.xml", "x".repeat(5_000));
+        java.util.Arrays.fill(content, 47, 60, (byte) 0xFF); // 첫 항목의 압축된 내용을 깨뜨린다
+        assertEquals("docx", S2FileUtil.detectExtension(content));
+
+        var good = zip("xl/workbook.xml", "x", "mimetype", "x");
+        assertEquals("xlsx", S2FileUtil.detectExtension(zip64(good)));
+        assertEquals("", S2FileUtil.detectExtension(java.util.Arrays.copyOf(good, good.length - 30)), "no directory");
+        for (var i = 4; i < good.length; i++) { // 어디가 깨져도 예외가 나지 않는다
+            var broken = good.clone();
+            broken[i] = (byte) 0xFF;
+            S2FileUtil.detectExtension(broken);
+        }
+    }
+
+    /** 크기·위치를 ZIP64 레코드에만 적은 같은 ZIP */
+    private static byte[] zip64(byte[] zip) {
+        var end = zip.length - 22;
+        var old = java.nio.ByteBuffer.wrap(zip).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        var out = java.nio.ByteBuffer.allocate(zip.length + 76).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        out.put(zip, 0, end);
+        out.putInt(0x06064b50).putLong(44).putInt(0).putLong(0).putLong(old.getShort(end + 8)).putLong(old.getShort(end + 10))
+                .putLong(old.getInt(end + 12)).putLong(old.getInt(end + 16));
+        out.putInt(0x07064b50).putInt(0).putLong(end).putInt(1);
+        out.put(zip, end, 12).putInt(-1).putInt(-1).putShort((short) 0);
+        return out.array();
     }
 
     @Test

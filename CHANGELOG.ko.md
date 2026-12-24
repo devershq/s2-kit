@@ -10,6 +10,9 @@
 
 ### 추가
 
+- `FileManager.downloadRemoteFile(…, maxBytes)`: 받을 최대 크기를 정한다. 사용자가 준 주소일 때 쓴다.
+- `S2WebPushSender.close()`: 발송기가 만든 HTTP 클라이언트를 놓는다. JVM 은 두고 웹 앱만 멈출 때(WAR 재배포) 부르며, Spring 빈이면 저절로 불린다. 넘겨받은 `HttpClient` 는 닫지 않는다.
+- `JschSessionFactory.discardSession(session)`: 응답하지 않는 세션을 풀에 돌려주지 않고 닫는다.
 - `S2Util.confirm` `danger` 옵션: 되돌릴 수 없는 동작(지우기 등)이면 확인 버튼에 `s2-danger` 를 붙인다(기본 CSS 는 빨강).
 - `S2Util.alert`·`confirm` 닫힐 때 움직임: 창에 `.s2-closing` 을 붙이고 CSS 가 정한 움직임이 끝난 뒤 지운다(없으면 곧바로, 결과·콜백은 기다리지 않음). 기본 CSS 는 열 때 막이 서서히·상자가 제자리에서 살짝 커지며, 닫을 때 서서히 사라짐(동작 줄이기면 없음).
 - `S2Push.ensure`: 권한 창(필요할 때만, 클릭 직후) → 구독 → `onSubscribe`(서버 저장) → 결과 상태를 한 번에. `'on'` 일 때만 켜고, 한 번 막은 권한은 사이트가 다시 물을 수 없다는 점을 문서에 적음.
@@ -77,6 +80,24 @@
 
 ### 수정
 
+- ⚠️ `S2SftpFileManagerImpl`(JSch): 파일 이름의 `*`·`?` 를 와일드카드로 읽어 **다른 파일을 읽거나 지울 수 있던 문제** — 이제 글자 그대로 다룬다.
+- `FileManager.downloadRemoteFile`: 도중에 끊긴 다운로드를 성공으로 저장하던 문제 — 서버가 알린 크기보다 작으면 실패하고 파일을 남기지 않는다.
+- SFTP 연결 누수(`JschSessionFactory`): 풀을 다시 만든 뒤 반납한 세션이 닫히지 않고 남던 문제, 과부하만으로 풀을 다시 만들어 연결이 상한을 넘던 문제, 다시 만드는 중에 닫으면 새 풀이 남던 문제.
+- `S2SftpFileManagerImpl`: 서버가 응답하지 않는 세션을 풀에 돌려줘 다음 요청도 계속 실패하던 문제 — 버리고 새로 연결한다. 서버가 재시작된 뒤 끊긴 세션마다 다시 연결을 시도하지 않는다. 같은 이름의 파일이 있으면 다른 구현처럼 `S2FileExistsException` 을 그대로 던진다. 폴더 기억이 끝없이 늘지 않는다.
+- `SpringSftpFileManagerImpl`: 닫힌 세션을 받으면 풀의 자리가 하나씩 줄던 문제.
+- `FileManager.writeFile`: 경로가 잘못됐거나 세션을 얻지 못하면 넘겨받은 스트림을 닫지 않던 문제, 로컬 파일을 넘기는 `writeFile(Path, …)` 이 실패하면 파일을 연 채로 두던 문제.
+- `S2AnnotationResolver`: 베이스 클래스 없이(`Object`) 찾으면 재배포할 때마다 옛 앱이 메모리에 남던 문제. 애노테이션이 없는 클래스는 로드하지 않는다.
+- `S2FileUtil.zipFiles`: 도중에 실패하면 남은 입력 스트림을 닫지 않던 문제. 출력 스트림을 닫지 않는다던 설명을 실제 동작(닫음)에 맞췄다(`zipDirectory` 도).
+- `S2StreamUtil.closeStream`: `IOException` 이 아닌 예외도 기록만 한다 — 전에는 뒤의 정리가 빠져 임시 파일이 남을 수 있었다.
+- `S2FileUtil.detectExtension`: 메모리의 ZIP 은 목록만 읽는다(압축을 모두 풀어 작은 압축 폭탄이 CPU 를 오래 썼음). 본문에 "FileHeader"·"Book" 이 적힌 워드·엑셀 97-2003 문서를 잘못 판별하지 않는다.
+- `S2MarkupUtil.removeTagContent`: `img`·`br` 처럼 닫는 태그가 없는 요소를 지우면 뒤의 본문까지 사라지던 문제.
+- `S2QueryStringUtil.getQueryStringParameter`·`queryStringFromEntries`: 값에 든 `?` 를 주소와 쿼리의 경계로 읽던 문제(`a=1&b=왜?`).
+- `S2ServletUtil.getApplicationRootPath`: 경로에 공백·한글이 있으면 인코딩된 채로 돌려주던 문제. `S2PaginationInfo.getTotalPageCount`: 페이지당 1건이고 자료가 없으면 0 이던 것을 다른 경우처럼 1 로.
+- `S2Util.fetch`: `success` 콜백에서 난 오류를 요청 실패로 알리고 `fail` 을 부르던 문제(이제 콘솔에 남기고 Promise 만 거부), JSON 문자열 매개변수가 글자 단위로 쪼개지던 문제, 응답 `false`·`0` 이 `undefined` 가 되던 문제, `fail` 콜백이 실패하면 로딩 표시가 남던 문제.
+- `initializeS2DomEvents`: 같은 `XMLHttpRequest` 를 다시 쓰면 리스너가 쌓이던 문제.
+- `S2Swipe`: 밀려 나가는 중에 `destroy()` 해도 `onSwipe` 를 부르던 문제. `S2Editor`: 없앤 뒤 끝난 사진 올리기·링크 입력이 오류를 내던 문제, 사진을 겹쳐 올리면 올리는 중 표시가 먼저 사라지던 문제.
+- `S2Util.validate`: `title` 이 없는 입력칸의 메시지에 `[null]` 이 나오던 문제. `replaceChildren` 이 글자 노드를 `[object Text]` 로 넣던 문제. `copyText` 는 열린 대화상자 안에서도 예비 방식으로 복사한다.
+- 성능: `S2PdfUtil` 이미지 병합은 한 장씩 읽고 PDF 병합은 파일마다 한 번만 읽는다. `S2ImageUtil` 은 큰 사진을 많이 줄일 때 낮은 해상도로 읽는다. `S2S3FileManagerImpl.writeFile(Path, …)` 은 임시 파일을 거치지 않는다. `S2CollectionUtil.listSort` 는 정렬 값을 한 번만 읽고, `S2MarkupUtil.removeIncompleteTag` 는 한 번만 훑으며, `S2Util.fetch` 는 JSON 을 한 번만 파싱한다.
 - JVM 을 끄지 않고 웹 앱만 재배포하면(톰캣의 WAR) SFTP 전송 감시(`S2TransferWatchdog`)와 업로드 재시도(`S2UploadQueue`)의 스레드가 옛 앱을 메모리에 남기던 문제 — 10초 동안 할 일이 없으면 스스로 끝납니다. SFTP 를 쓰면 앱이 멈출 때 s2-core 의 `S2ThreadUtil.shutdownCommonExecutor()` 도 부르십시오.
 - `S2FileUtil.move(…, overwrite=false)` 가 리눅스에서 기존 파일을 덮어쓰던 문제 — 이제 `FileAlreadyExistsException`.
 - `S2FileUtil.copy`·`move`: 디렉토리를 자기 하위로 복사하면 끝없이 폴더를 만들던 문제(이제 예외), 파일이 같은 이름의 빈 디렉토리를 지우고 대신하던 문제(이제 `FileAlreadyExistsException`).

@@ -108,6 +108,19 @@ const JOSA_RULES = (() => {
   return Object.freeze(rules);
 })();
 
+/** 낱말 끝 글자의 정보 (조사를 고를 때 쓴다) */
+const lastCharOf = (word, trimmedWord) => {
+  const char = word.charAt(word.length - 1);
+  const charCode = word.charCodeAt(word.length - 1);
+  return {
+    char,
+    charCode,
+    isKorean: charCode >= 0xac00 && charCode <= 0xd7a3,
+    isNumber: char >= '0' && char <= '9',
+    trimmedWord
+  };
+};
+
 export const textPart = {
   _JOSA_RULES: JOSA_RULES,
 
@@ -217,76 +230,14 @@ export const textPart = {
       const inside = trimmed.substring(openIdx + 1, trimmed.length - 1).trim();
       const before = trimmed.substring(0, openIdx).trim();
 
-      if (isQuote) {
-        // 인용부호: 부호 안쪽의 마지막 글자 우선 (안이 비었으면 앞말 검사)
-        if (inside.length > 0) {
-          const insideLastChar = inside.charCodeAt(inside.length - 1);
-          const insideLastCh = inside.charAt(inside.length - 1);
-          const isKorean = insideLastChar >= 0xac00 && insideLastChar <= 0xd7a3;
-          const isNumber = insideLastCh >= '0' && insideLastCh <= '9';
-          return {
-            char: insideLastCh,
-            charCode: insideLastChar,
-            isKorean: isKorean,
-            isNumber: isNumber,
-            trimmedWord: trimmed
-          };
-        }
-        if (before.length > 0) {
-          const beforeLastChar = before.charCodeAt(before.length - 1);
-          const beforeLastCh = before.charAt(before.length - 1);
-          const isKorean = beforeLastChar >= 0xac00 && beforeLastChar <= 0xd7a3;
-          const isNumber = beforeLastCh >= '0' && beforeLastCh <= '9';
-          return {
-            char: beforeLastCh,
-            charCode: beforeLastChar,
-            isKorean: isKorean,
-            isNumber: isNumber,
-            trimmedWord: trimmed
-          };
-        }
-      } else {
-        // 괄호부호: 괄호 앞의 본말 우선 (앞말 없을 때만 안쪽 글자 검사)
-        if (before.length > 0) {
-          const beforeLastChar = before.charCodeAt(before.length - 1);
-          const beforeLastCh = before.charAt(before.length - 1);
-          const isKorean = beforeLastChar >= 0xac00 && beforeLastChar <= 0xd7a3;
-          const isNumber = beforeLastCh >= '0' && beforeLastCh <= '9';
-          return {
-            char: beforeLastCh,
-            charCode: beforeLastChar,
-            isKorean: isKorean,
-            isNumber: isNumber,
-            trimmedWord: trimmed
-          };
-        } else if (inside.length > 0) {
-          const insideLastChar = inside.charCodeAt(inside.length - 1);
-          const insideLastCh = inside.charAt(inside.length - 1);
-          const isKorean = insideLastChar >= 0xac00 && insideLastChar <= 0xd7a3;
-          const isNumber = insideLastCh >= '0' && insideLastCh <= '9';
-          return {
-            char: insideLastCh,
-            charCode: insideLastChar,
-            isKorean: isKorean,
-            isNumber: isNumber,
-            trimmedWord: trimmed
-          };
-        }
-      }
+      // 인용부호: 부호 안쪽의 마지막 글자 우선 (안이 비었으면 앞말 검사)
+      // 괄호부호: 괄호 앞의 본말 우선 (앞말 없을 때만 안쪽 글자 검사)
+      const word = isQuote ? inside || before : before || inside;
+      if (word) return lastCharOf(word, trimmed);
     }
 
     // 일반 단어
-    const lastChar = trimmed.charCodeAt(trimmed.length - 1);
-    const ch = trimmed.charAt(trimmed.length - 1);
-    const isKorean = lastChar >= 0xac00 && lastChar <= 0xd7a3;
-    const isNumber = ch >= '0' && ch <= '9';
-    return {
-      char: ch,
-      charCode: lastChar,
-      isKorean: isKorean,
-      isNumber: isNumber,
-      trimmedWord: trimmed
-    };
+    return lastCharOf(trimmed, trimmed);
   },
 
   hasBatchim(text) {

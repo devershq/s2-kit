@@ -769,6 +769,11 @@ public final class S2RestApiUtil {
         }
     }
 
+    /** 상한까지만 받는 UTF-8 본문. 넘으면 IOException 으로 실패한다 */
+    static HttpResponse.BodySubscriber<String> limitedText(int limit) {
+        return HttpResponse.BodySubscribers.mapping(new LimitedBody(limit, 0), body -> new String(body.take(), StandardCharsets.UTF_8));
+    }
+
     /**
      * 본문을 메모리에 모으다가 정한 크기를 넘으면 받기를 멈춘다. 재사용하려고 열어 둔 연결이 이 객체와 결과를 붙들고 있으므로,
      * 결과로 본문 대신 이 객체를 넘기고 본문은 {@link #take} 로 꺼내며 비운다.

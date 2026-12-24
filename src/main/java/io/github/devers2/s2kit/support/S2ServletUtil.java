@@ -447,7 +447,15 @@ public class S2ServletUtil {
             if (resource == null) {
                 throw new IllegalStateException("Cannot find the application root path (deployed without unpacking to the file system, such as an executable jar)");
             }
-            rootPath = resource.getPath();
+            // getPath() 는 공백·한글이 %20 처럼 인코딩된 채라 파일 경로로 쓸 수 없다
+            try {
+                rootPath = resource.toURI().getPath();
+            } catch (java.net.URISyntaxException e) {
+                rootPath = null; // 인코딩하지 않은 주소
+            }
+            if (rootPath == null) {
+                rootPath = resource.getPath();
+            }
         }
         return rootPath;
     }

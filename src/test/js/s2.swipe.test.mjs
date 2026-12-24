@@ -377,3 +377,20 @@ test('area takes the gesture over a wider element while only the element moves',
   swipe.destroy();
   assert.equal(area.handlers.touchstart, undefined);
 });
+
+test('destroy during the slide-out does not call onSwipe', async () => {
+  reduced = false;
+  try {
+    const el = fakeElement();
+    let swiped = null;
+    const swipe = S2Swipe.attach(el, { onSwipe: (d) => { swiped = d; }, duration: 10, restoreDelay: 10 });
+    swipe.go('next');
+    assert.equal(el.attrs['data-s2-swiping'], 'next');
+    swipe.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(swiped, null);
+    assert.equal(el.attrs['data-s2-swiping'], undefined);
+  } finally {
+    reduced = true;
+  }
+});

@@ -60,6 +60,8 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
 
     // 디렉토리 생성 캐시: 키 → 마지막 기록 시각(ms)
     private final ConcurrentMap<String, Long> createdDirs = new ConcurrentHashMap<>();
+    /** 기억하는 폴더 수의 상한 (날짜·회원별 폴더처럼 끝없이 늘어나는 경우) */
+    private static final int MAX_CACHED_DIRS = 10_000;
     // TTL 기본값 (5분). 시스템 프로퍼티로 오버라이드 가능: -Ds2.sftp.dirCacheTtlMs=60000
     private static final long DEFAULT_DIR_CACHE_TTL_MS = 5 * 60_000L;
     private final long dirCacheTtlMillis;
@@ -241,7 +243,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     @Override
     public long writeFile(InputStream fileData, String savePath, String saveName, boolean overwrite) {
         var fileSize = -1L;
-        var remoteFileFullPath = S2FileUtil.resolveRemoteWithin(savePath, saveName);
+        var remoteFileFullPath = S2RemotePaths.resolveForWrite(fileData, savePath, saveName);
         // saveName 에 하위 폴더가 있을 수 있으므로 savePath 가 아니라 대상 파일의 상위 폴더를 만든다
         var remoteDir = S2RemotePaths.parentOf(remoteFileFullPath);
         Session session = null;
@@ -282,7 +284,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             }
             var transferSize = monitor.getTotalBytesTransferred();
 
-            var attrs = channel.stat(remoteFileFullPath);
+            var attrs = channel.stat(literal(remoteFileFullPath));
             fileSize = attrs.getSize(); // 전송 완료된 실제 파일의 크기
 
             if (transferSize != fileSize) {
@@ -294,6 +296,8 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                     }
                 }
             }
+        } catch (S2FileExistsException e) {
+            throw e; // 호출 측이 구별할 수 있게 감싸지 않는다 (로컬·S3 구현, 이어 쓰기와 같음)
         } catch (Exception e) {
             if (logger.isErrorEnabled()) {
                 logger.error("Failed to upload file: {}", saveName, e);
@@ -307,12 +311,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                 // 로컬 구현처럼 불완전한 파일을 남기지 않는다 (남기면 다시 올릴 때 "이미 존재" 로 거부됨)
                 removeQuietly(session, channel, remoteFileFullPath);
             }
-            if (channel != null && channel.isConnected()) {
-                channel.disconnect();
-            }
-            if (session != null) {
-                jschSessionFactory.returnSession(session);
-            }
+            release(session, channel);
         }
 
         return fileSize;
@@ -349,7 +348,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                 throw notFound;
             }
 
-            var rawInputStream = channel.get(remoteFileFullPath);
+            var rawInputStream = channel.get(literal(remoteFileFullPath));
             var bufferedInputStream = S2StreamUtil.getBufferedInputStream(rawInputStream);
 
             ChannelSftp finalChannel = channel;
@@ -359,12 +358,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                     TRANSFER_IDLE_MILLIS, TRANSFER_IDLE_CHECK_INTERVAL_MILLIS, jschSessionFactory);
         } catch (Exception e) {
             // 예외 발생 시 리소스 정리
-            if (channel != null && channel.isConnected()) {
-                channel.disconnect();
-            }
-            if (session != null) {
-                jschSessionFactory.returnSession(session);
-            }
+            release(session, channel);
             if (e == notFound) {
                 throw notFound;
             }
@@ -395,7 +389,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
 
             if (exists(channel, remoteFileFullPath)) {
-                channel.rm(remoteFileFullPath);
+                channel.rm(literal(remoteFileFullPath));
             }
         } catch (Exception e) {
             if (S2Util.isKorean()) {
@@ -406,10 +400,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             throw new S2RuntimeException("Cannot delete the remote file: " + saveName + " (" + e.getMessage() + ")", e,
                     S2KitMessages.key("s2kit.file.deleteFailed", saveName));
         } finally {
-            if (channel != null && channel.isConnected()) {
-                channel.disconnect(); // 채널 종료
-            }
-            jschSessionFactory.returnSession(session);
+            release(session, channel);
         }
     }
 
@@ -422,9 +413,35 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         jschSessionFactory.close();
     }
 
+    /**
+     * 채널을 닫고 세션을 반납한다. 아직 닫지 않은 채널이 이미 끊겨 있으면(채널 열기 시간 초과, 감시 타이머가 끊은 멈춘 전송, 연결 끊김) 서버가
+     * 응답하지 않는 세션이므로 버린다 — 연결된 것처럼 보여 반납하면 다음 호출이 같은 세션을 다시 받는다.
+     */
+    private void release(Session session, ChannelSftp channel) {
+        if (channel != null && channel.isConnected()) {
+            channel.disconnect();
+            jschSessionFactory.returnSession(session);
+        } else {
+            jschSessionFactory.discardSession(session);
+        }
+    }
+
+    /** JSch 가 경로의 {@code *}·{@code ?}·{@code \} 를 와일드카드·이스케이프로 읽어 다른 파일을 고르지 않게 한다 (mkdir 은 그대로 받으므로 제외) */
+    private static String literal(String path) {
+        var escaped = new StringBuilder(path.length() + 8);
+        for (var i = 0; i < path.length(); i++) {
+            var c = path.charAt(i);
+            if (c == '*' || c == '?' || c == '\\') {
+                escaped.append('\\');
+            }
+            escaped.append(c);
+        }
+        return escaped.toString();
+    }
+
     private boolean exists(ChannelSftp channel, String path) throws Exception {
         try {
-            channel.lstat(path);
+            channel.lstat(literal(path));
             return true;
         } catch (SftpException e) {
             // 파일/디렉토리가 실제로 없는 경우에만 false. 그 외(네트워크/권한 등) 오류는 그대로 전파한다.
@@ -465,7 +482,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     private void putCreatingDir(ChannelSftp channel, InputStream in, String path, SizeTrackingMonitor monitor, int mode)
             throws SftpException {
         try {
-            channel.put(in, path, monitor, mode);
+            channel.put(in, literal(path), monitor, mode);
         } catch (SftpException e) {
             var dir = S2RemotePaths.parentOf(path);
             if (e.id != ChannelSftp.SSH_FX_NO_SUCH_FILE || dir == null) {
@@ -473,7 +490,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             }
             createdDirs.remove(dir);
             ensureRemoteDir(channel, dir);
-            channel.put(in, path, monitor, mode);
+            channel.put(in, literal(path), monitor, mode);
         }
     }
 
@@ -501,7 +518,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                     logger.error("Cannot create the remote directory: {}", remoteDir);
                 }
             }
-            throw new S2RuntimeException("Cannot create the remote directory: " + remoteDir);
+            throw new S2RuntimeException("Cannot create the remote directory: " + remoteDir + " (" + e.getMessage() + ")", e);
         }
     }
 
@@ -532,16 +549,16 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                         S2KitMessages.key("s2kit.file.exists", saveName));
             }
             var resume = exists(channel, part);
-            if (resume && channel.lstat(part).getSize() > sourceSize) {
+            if (resume && channel.lstat(literal(part)).getSize() > sourceSize) {
                 // 다른 내용의 부분 파일: 처음부터 다시 쓴다
-                channel.rm(part);
+                channel.rm(literal(part));
                 resume = false;
             }
             if (resume) {
                 if (S2Util.isKorean()) {
-                    logger.info("업로드를 이어서 보냅니다: {} ({} / {} bytes)", target, channel.lstat(part).getSize(), sourceSize);
+                    logger.info("업로드를 이어서 보냅니다: {} ({} / {} bytes)", target, channel.lstat(literal(part)).getSize(), sourceSize);
                 } else {
-                    logger.info("Resuming upload: {} ({} / {} bytes)", target, channel.lstat(part).getSize(), sourceSize);
+                    logger.info("Resuming upload: {} ({} / {} bytes)", target, channel.lstat(literal(part)).getSize(), sourceSize);
                 }
             }
 
@@ -554,25 +571,25 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                 watchdog.cancel(false);
             }
 
-            var size = channel.lstat(part).getSize();
+            var size = channel.lstat(literal(part)).getSize();
             if (size != sourceSize) {
-                channel.rm(part); // 어긋난 부분 파일은 이어 쓰면 안 되므로 지운다
+                channel.rm(literal(part)); // 어긋난 부분 파일은 이어 쓰면 안 되므로 지운다
                 throw new S2RuntimeException("Uploaded size " + size + " does not match the file size " + sourceSize);
             }
             if (!overwrite && exists(channel, target)) {
-                channel.rm(part);
+                channel.rm(literal(part));
                 throw new S2FileExistsException("Remote file already exists: " + target, null,
                         S2KitMessages.key("s2kit.file.exists", saveName));
             }
             try {
-                channel.rename(part, target); // posix-rename 을 지원하면 대상을 원자적으로 바꾼다
+                channel.rename(literal(part), literal(target)); // posix-rename 을 지원하면 대상을 원자적으로 바꾼다
             } catch (SftpException e) {
                 if (!overwrite || !exists(channel, target)) {
                     throw e;
                 }
                 // posix-rename 이 없는 서버는 대상이 있으면 이름을 바꾸지 못한다: 지우고 다시 바꾼다
-                channel.rm(target);
-                channel.rename(part, target);
+                channel.rm(literal(target));
+                channel.rename(literal(part), literal(target));
             }
             return size;
         } catch (S2FileExistsException e) {
@@ -582,12 +599,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             throw new S2RuntimeException("Cannot upload the remote file: " + saveName + " (" + e.getMessage() + ")", e,
                     S2KitMessages.key("s2kit.file.uploadFailed", saveName));
         } finally {
-            if (channel != null && channel.isConnected()) {
-                channel.disconnect();
-            }
-            if (session != null) {
-                jschSessionFactory.returnSession(session);
-            }
+            release(session, channel);
         }
     }
 
@@ -598,9 +610,12 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         }
         var part = S2RemotePaths.partOf(S2FileUtil.resolveRemoteWithin(savePath, saveName), resumeKey);
         Session session = null;
+        ChannelSftp channel = null;
         try {
             session = jschSessionFactory.getSession();
-            removeQuietly(session, null, part);
+            channel = (ChannelSftp) session.openChannel("sftp");
+            channel.connect(CHANNEL_CONNECT_TIMEOUT);
+            removeQuietly(session, channel, part);
         } catch (Exception e) {
             if (S2Util.isKorean()) {
                 logger.warn("부분 파일을 지우지 못했습니다: {} ({})", part, e.toString());
@@ -608,7 +623,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                 logger.warn("Cannot delete the partial file: {} ({})", part, e.toString());
             }
         } finally {
-            jschSessionFactory.returnSession(session);
+            release(session, channel);
         }
     }
 
@@ -619,11 +634,11 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         ChannelSftp cleanup = null;
         try {
             if (channel != null && channel.isConnected()) {
-                channel.rm(path);
+                channel.rm(literal(path));
             } else if (session.isConnected()) {
                 cleanup = (ChannelSftp) session.openChannel("sftp");
                 cleanup.connect(CHANNEL_CONNECT_TIMEOUT);
-                cleanup.rm(path);
+                cleanup.rm(literal(path));
             }
         } catch (Exception e) {
             if (!(e instanceof SftpException se && se.id == ChannelSftp.SSH_FX_NO_SUCH_FILE)) {
@@ -714,6 +729,8 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         private final long idleTimeoutMillis;
         private volatile long lastActivityAtMillis;
         private final AtomicBoolean closing = new AtomicBoolean();
+        /** 서버의 응답을 기다리며 읽는 중인지 — 이때 감시 타이머가 닫으면 서버가 응답하지 않는 것이다 */
+        private volatile boolean reading;
 
         AutoClosingResourceInputStream(InputStream buffered, InputStream raw, ChannelSftp channel, Session session,
                 long idleTimeoutMillis, long idleCheckIntervalMillis, JschSessionFactory sessionFactory) {
@@ -734,32 +751,38 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             this.lastActivityAtMillis = System.currentTimeMillis();
         }
 
+        private interface Read<T> {
+            T run() throws IOException;
+        }
+
+        private <T> T tracked(Read<T> read) throws IOException {
+            reading = true;
+            try {
+                return read.run();
+            } finally {
+                reading = false;
+                markActivity();
+            }
+        }
+
         @Override
         public int read() throws IOException {
-            var result = super.read();
-            markActivity();
-            return result;
+            return tracked(super::read);
         }
 
         @Override
         public int read(byte[] b) throws IOException {
-            var result = super.read(b);
-            markActivity();
-            return result;
+            return tracked(() -> super.read(b));
         }
 
         @Override
         public int read(byte[] b, int off, int len) throws IOException {
-            var result = super.read(b, off, len);
-            markActivity();
-            return result;
+            return tracked(() -> super.read(b, off, len));
         }
 
         @Override
         public long skip(long n) throws IOException {
-            var result = super.skip(n);
-            markActivity();
-            return result;
+            return tracked(() -> super.skip(n));
         }
 
         @Override
@@ -767,6 +790,10 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             // 감시 타이머와 호출 측이 동시에 닫을 수 있다. isClosed() 확인만으로는 둘 다 통과해 세션을 두 번 반납할 수 있고,
             // 그사이 다른 스레드가 빌린 세션이 풀에 다시 들어가므로 한 번만 정리되도록 원자적으로 막는다.
             if (closing.compareAndSet(false, true)) {
+                // 읽기가 멈춘 채널에 닫기 요청을 보내면 그 응답도 오지 않아 정리까지 멈추므로 채널부터 끊는다
+                if (reading && channel != null) {
+                    channel.disconnect();
+                }
                 try {
                     super.close();
                 } finally {
@@ -775,15 +802,21 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                             task.cancel(false);
                     } catch (Exception ignored) {
                     }
+                    // 채널이 이미 끊겨 있으면 서버가 응답하지 않는 세션이므로 반납하지 않고 버린다
+                    var answered = channel != null && channel.isConnected();
                     try {
-                        if (channel != null && channel.isConnected()) {
+                        if (answered) {
                             channel.disconnect();
                         }
                     } catch (Exception ignored) {
                     }
                     try {
                         if (sessionFactory != null && session != null) {
-                            sessionFactory.returnSession(session);
+                            if (answered) {
+                                sessionFactory.returnSession(session);
+                            } else {
+                                sessionFactory.discardSession(session);
+                            }
                         }
                     } catch (Exception ignored) {
                     }
@@ -819,6 +852,10 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             var ttl = dirCacheTtlMillis;
             if (ttl > 0) {
                 createdDirs.entrySet().removeIf(e -> now - e.getValue() > ttl);
+            }
+            // 만료가 없거나(0) 만료 전에 몰려도 끝없이 쌓이지 않게 한다 (비우면 서버에 한 번 더 확인할 뿐)
+            if (createdDirs.size() > MAX_CACHED_DIRS) {
+                createdDirs.clear();
             }
         }
     }

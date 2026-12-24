@@ -36,6 +36,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
+import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.type.filter.AssignableTypeFilter;
@@ -154,12 +155,19 @@ public final class S2AnnotationResolver {
 
             try {
                 var valueMethod = annotationClass.getMethod("value");
+                // 상속되는 애노테이션은 상위 클래스에 붙어 있을 수 있어 바이트코드만 보고 거를 수 없다
+                var inherited = annotationClass.isAnnotationPresent(java.lang.annotation.Inherited.class);
 
                 for (var basePackage : packagesToScan) {
                     if (basePackage == null || basePackage.isBlank()) {
                         continue;
                     }
                     for (var bd : scanner.findCandidateComponents(basePackage)) {
+                        // 애노테이션이 없는 클래스는 로드하지 않는다 (베이스가 Object 면 패키지의 모든 클래스가 후보)
+                        if (!inherited && bd instanceof AnnotatedBeanDefinition candidate
+                                && !candidate.getMetadata().hasAnnotation(annotationClass.getName())) {
+                            continue;
+                        }
                         // Load without running static initializers, through the application's class loader
                         // | 정적 초기화 없이, 애플리케이션 클래스 로더로 로드
                         var clazz = ClassUtils.forName(bd.getBeanClassName(), classLoaderFor(baseClass));
@@ -245,16 +253,14 @@ public final class S2AnnotationResolver {
     }
 
     /**
-     * Scan results stored on the base class itself (ClassValue), keyed weakly by annotation class, so classes and
-     * their class loader can be unloaded (e.g. Spring DevTools restarts) | 결과를 베이스 클래스 자체(ClassValue)에 두고 애노테이션
-     * 클래스는 약한 키로 보관하여, 클래스와 클래스 로더가 언로드될 수 있게 함 (DevTools 재시작 등)
+     * Scan results by base class and annotation class, both weak keys, so classes and their class loader can be unloaded
+     * (e.g. Spring DevTools restarts). The map belongs to this class and not to the base class: a ClassValue on a JDK class
+     * such as {@code Object} would keep a redeployed application in memory | 베이스 클래스·애노테이션 클래스별 결과. 둘 다 약한 키로
+     * 보관하여 클래스와 클래스 로더가 언로드될 수 있게 함 (DevTools 재시작 등). 베이스 클래스가 아니라 이 클래스에 둔다 —
+     * {@code Object} 같은 JDK 클래스에 ClassValue 로 걸면 재배포한 옛 앱이 메모리에 남음
      */
-    private static final ClassValue<Map<Class<? extends Annotation>, AnnotationScopeCache>> FACTORY_CACHE = new ClassValue<>() {
-        @Override
-        protected Map<Class<? extends Annotation>, AnnotationScopeCache> computeValue(Class<?> type) {
-            return Collections.synchronizedMap(new WeakHashMap<>());
-        }
-    };
+    private static final Map<Class<?>, Map<Class<? extends Annotation>, AnnotationScopeCache>> FACTORY_CACHE = Collections
+            .synchronizedMap(new WeakHashMap<>());
 
     private static ClassLoader classLoaderFor(Class<?> baseClass) {
         var loader = baseClass.getClassLoader();
@@ -295,8 +301,9 @@ public final class S2AnnotationResolver {
             @NonNull String annotationValue,
             @NonNull String[] packagesToScan) {
 
-        AnnotationScopeCache scopeCache = FACTORY_CACHE.get(baseClass).computeIfAbsent(annotationClass,
-                k -> new AnnotationScopeCache());
+        AnnotationScopeCache scopeCache = FACTORY_CACHE
+                .computeIfAbsent(baseClass, k -> Collections.synchronizedMap(new WeakHashMap<>()))
+                .computeIfAbsent(annotationClass, k -> new AnnotationScopeCache());
 
         scopeCache.scanMissingPackages(baseClass, annotationClass, packagesToScan);
 

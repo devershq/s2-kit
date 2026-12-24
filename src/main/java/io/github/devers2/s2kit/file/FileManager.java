@@ -119,8 +119,9 @@ public interface FileManager {
      */
     default long writeFile(java.nio.file.Path source, String savePath, String saveName, boolean overwrite,
             String resumeKey) {
-        try {
-            return writeFile(java.nio.file.Files.newInputStream(source), savePath, saveName, overwrite);
+        // 구현이 경로 검사 등에서 먼저 실패해도 파일을 연 채로 두지 않는다
+        try (var in = java.nio.file.Files.newInputStream(source)) {
+            return writeFile(in, savePath, saveName, overwrite);
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot read the file to upload: " + source, e);
         }
@@ -192,6 +193,33 @@ public interface FileManager {
      * @throws S2RuntimeException       다운로드 또는 저장에 실패했을 때
      */
     static S2RemoteFile downloadRemoteFile(String fileUrl, String savePath, String saveName, FileManager fileManager) {
+        return downloadRemoteFile(fileUrl, savePath, saveName, fileManager, Long.MAX_VALUE);
+    }
+
+    /**
+     * Downloads a remote file like {@link #downloadRemoteFile(String, String, String, FileManager)} but gives up when it is
+     * larger than {@code maxBytes}. Use it when the address comes from a user. A download that is too large or that ends before
+     * the size the server announced fails, and no partial file is left.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * {@link #downloadRemoteFile(String, String, String, FileManager)} 와 같되, {@code maxBytes} 보다 크면 그만둡니다. 사용자가 준
+     * 주소일 때 씁니다. 너무 크거나 서버가 알린 크기보다 일찍 끝난 다운로드는 실패하며, 받다 만 파일을 남기지 않습니다.
+     *
+     * @param fileUrl     File URL (http/https) | 파일 URL (http/https)
+     * @param savePath    Directory to store in | 저장 경로
+     * @param saveName    File name | 저장 명
+     * @param fileManager Where to store it (null: local file system) | 파일 관리 유틸리티 (null: 로컬 파일 시스템)
+     * @param maxBytes    Largest size to accept in bytes | 받을 최대 크기 (바이트)
+     * @return Information about the remote file | 원격 파일 정보
+     * @throws IllegalArgumentException an argument is empty, {@code maxBytes} is negative or the URL is not http/https | 인자가 비었거나 {@code maxBytes} 가 음수이거나 http/https URL 이 아닐 때
+     * @throws S2RuntimeException       the download or the write failed | 다운로드 또는 저장에 실패했을 때
+     */
+    static S2RemoteFile downloadRemoteFile(String fileUrl, String savePath, String saveName, FileManager fileManager,
+            long maxBytes) {
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("maxBytes must not be negative: " + maxBytes);
+        }
         if (fileUrl == null || fileUrl.isBlank() || savePath == null || savePath.isBlank() || saveName == null
                 || saveName.isBlank()) {
             throw new IllegalArgumentException("fileUrl, savePath and saveName are required");
@@ -224,9 +252,17 @@ public interface FileManager {
                         S2KitMessages.key("s2kit.file.remoteDownloadFailed"));
             }
             var remoteFile = new S2RemoteFile(connection);
-            try (var inputStream = connection.getInputStream()) {
-                // Same rule as FileManager.writeFile: an existing file is not overwritten | writeFile 과 같은 규칙: 기존 파일은 덮어쓰지 않음
-                (fileManager != null ? fileManager : new S2FileManagerImpl()).writeFile(inputStream, savePath, saveName);
+            try (var body = new RemoteBodyStream(connection.getInputStream(), connection.getContentLengthLong(), maxBytes)) {
+                try {
+                    // Same rule as FileManager.writeFile: an existing file is not overwritten | writeFile 과 같은 규칙: 기존 파일은 덮어쓰지 않음
+                    (fileManager != null ? fileManager : new S2FileManagerImpl()).writeFile(body, savePath, saveName);
+                } catch (S2RuntimeException e) {
+                    // 저장이 아니라 받기가 잘못된 것이면 받기 실패로 알린다
+                    if (body.failure() != null) {
+                        throw body.failure();
+                    }
+                    throw e;
+                }
             }
             return remoteFile;
         } catch (IOException e) {
