@@ -135,6 +135,27 @@ class S2ImageShrinkerTest {
         }
     }
 
+    // 한 줄씩 받을 수 없는 형식도 화질은 같아야 한다
+    @Test
+    void otherFormatsBlendThinLinesToo() throws IOException {
+        var stripes = new BufferedImage(400, 300, BufferedImage.TYPE_3BYTE_BGR);
+        for (int x = 1; x < 400; x += 2) {
+            for (int y = 0; y < 300; y++) {
+                stripes.setRGB(x, y, 0xffffff);
+            }
+        }
+        for (var image : new byte[][] { write(stripes, "png", true), write(stripes, "bmp", false), write(stripes, "gif", false) }) {
+            for (int size : new int[] { 200, 125, 50 }) {
+                for (var result : new BufferedImage[] { read(S2ImageUtil.resizeToFit(image, size, size)),
+                        S2ImageUtil.imageResize(new ByteArrayInputStream(image), size, 300, false) }) {
+                    for (int x = 5; x < size - 5; x++) {
+                        assertEquals(127, red(result, x, result.getHeight() / 2), 12, "x=" + x);
+                    }
+                }
+            }
+        }
+    }
+
     // 여러 장을 동시에 줄여도 서버 메모리가 모자라지 않게, 원본을 통째로 풀지 않는다
     @Test
     void largePhotosAreNotDecodedWhole() throws IOException {
@@ -146,6 +167,20 @@ class S2ImageShrinkerTest {
         long used = threads.getThreadAllocatedBytes(Thread.currentThread().getId()) - before;
         assertEquals(500, read(small).getWidth());
         assertTrue(used < 4000L * 3000 * 3 / 3, "allocated " + used); // 통째로 풀면 36MB 이상
+    }
+
+    // 다 풀어야 하는 형식도 큰 그림은 건너뛰어 읽어 메모리에 상한을 둔다
+    @Test
+    void largeBitmapsAreNotDecodedWhole() throws IOException {
+        var bmp = write(quarters(new BufferedImage(6000, 4000, BufferedImage.TYPE_3BYTE_BGR)), "bmp", false);
+        var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        S2ImageUtil.resizeToFit(bmp, 500, 500);
+        long before = threads.getThreadAllocatedBytes(Thread.currentThread().getId());
+        var small = read(S2ImageUtil.resizeToFit(bmp, 500, 500));
+        long used = threads.getThreadAllocatedBytes(Thread.currentThread().getId()) - before;
+        assertEquals("500x333", size(small));
+        assertEquals(QUARTERS[0].getRed(), red(small, 100, 100), 2);
+        assertTrue(used < 6000L * 4000 * 3, "allocated " + used); // 통째로 풀면 72MB 이상
     }
 
     @Test
@@ -177,7 +212,7 @@ class S2ImageShrinkerTest {
     // 폭은 넓고 줄은 몇 개뿐인 그림은 줄 버퍼가 그림보다 커진다
     @Test
     void flatImagesAreReadWhole() throws IOException {
-        var flat = write(new BufferedImage(5000, 10, BufferedImage.TYPE_3BYTE_BGR), "png", false);
+        var flat = write(new BufferedImage(20_000, 10, BufferedImage.TYPE_3BYTE_BGR), "png", false);
         assertNull(shrink(flat, 500, 1));
         assertEquals("500x1", size(read(S2ImageUtil.resizeToFit(flat, 500, 500))));
     }

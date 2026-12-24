@@ -24,7 +24,6 @@ import java.awt.Color;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,6 +40,7 @@ import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.stream.ImageInputStreamImpl;
 
 import io.github.devers2.s2kit.S2KitMessages;
 import io.github.devers2.s2util.exception.S2RuntimeException;
@@ -64,8 +64,8 @@ public class S2ImageUtil {
      */
     public static final long MAX_PIXELS = 100_000_000L;
 
-    /** 한 줄씩 줄일 수 없는 그림에서, 화질을 위해 넉넉히 풀어도 되는 최대 픽셀 수 */
-    private static final long MAX_DETAIL_PIXELS = 12_000_000L;
+    /** 한 줄씩 줄일 수 없는 그림을 건너뛰지 않고 모두 풀어도 되는 최대 픽셀 수 (1200만 화소 사진 4032×3024 까지) */
+    private static final long MAX_DETAIL_PIXELS = 12_600_000L;
 
     private S2ImageUtil() {
     }
@@ -573,9 +573,9 @@ public class S2ImageUtil {
 
     /** Reads the declared size first and refuses huge images before decoding | 선언된 크기를 먼저 읽어 거대한 이미지는 디코딩 전에 거부 */
     private static <T> T withReader(byte[] image, ReaderTask<T> task) throws IOException {
-        try (var imageInput = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
-            var readers = imageInput == null ? null : ImageIO.getImageReaders(imageInput);
-            if (readers == null || !readers.hasNext()) {
+        try (var imageInput = new BytesInput(image)) {
+            var readers = ImageIO.getImageReaders(imageInput);
+            if (!readers.hasNext()) {
                 throw new S2LocalizedIOException("Cannot read the image (unsupported format or damaged file, " + image.length
                         + " bytes; supported: " + String.join(", ", ImageIO.getReaderFormatNames()) + ")",
                         S2KitMessages.key("s2kit.image.unreadable"));
@@ -596,6 +596,44 @@ public class S2ImageUtil {
         }
     }
 
+    /** 메모리의 파일 내용을 그대로 읽는다. {@link ImageIO#createImageInputStream}은 되감기용으로 임시 파일이나 메모리에 한 번 더 복사한다 */
+    private static final class BytesInput extends ImageInputStreamImpl {
+        private final byte[] data;
+
+        BytesInput(byte[] data) {
+            this.data = data;
+        }
+
+        @Override
+        public int read() throws IOException {
+            checkClosed();
+            bitOffset = 0;
+            return streamPos < data.length ? data[(int) streamPos++] & 0xFF : -1;
+        }
+
+        @Override
+        public int read(byte[] target, int offset, int length) throws IOException {
+            checkClosed();
+            Objects.checkFromIndexSize(offset, length, target.length);
+            bitOffset = 0;
+            if (length == 0) {
+                return 0;
+            }
+            if (streamPos >= data.length) {
+                return -1;
+            }
+            int count = (int) Math.min(length, data.length - streamPos);
+            System.arraycopy(data, (int) streamPos, target, offset, count);
+            streamPos += count;
+            return count;
+        }
+
+        @Override
+        public long length() {
+            return data.length;
+        }
+    }
+
     /** 목표 크기(원본 이하)로 읽는다. 큰 사진도 원본 크기만큼 메모리를 쓰지 않는다 */
     private static BufferedImage readScaled(ImageReader reader, byte[] image, int[] target) throws IOException {
         if (target[0] == reader.getWidth(0) && target[1] == reader.getHeight(0)) {
@@ -605,26 +643,32 @@ public class S2ImageUtil {
         if (shrunk != null) {
             return shrunk;
         }
-        // 한 줄씩 받을 수 없는 그림은 1/2, 1/4 … 로 건너뛰어 읽은 뒤 보간으로 마저 줄인다
+        // 한 줄씩 받을 수 없는 그림(GIF·BMP·인터레이스 PNG 등)은 풀어 놓고 줄인다
         return withReader(image, again -> {
             int width = again.getWidth(0);
             int height = again.getHeight(0);
-            // 건너뛰어 읽은 그림은 글자·가는 선이 깨지므로 목표의 2배 이상을 읽되, 너무 크면 메모리를 아낀다
-            int stepX = readStep(width, target[0] * 2L);
-            int stepY = readStep(height, target[1] * 2L);
-            if ((long) (width / stepX) * (height / stepY) > MAX_DETAIL_PIXELS) {
-                stepX = readStep(width, target[0]);
-                stepY = readStep(height, target[1]);
+            // 건너뛰어 읽으면 글자·가는 선이 깨지므로 메모리를 너무 많이 쓸 때만, 목표보다 작아지지 않는 범위에서 건너뛴다
+            int stepX = 1;
+            int stepY = 1;
+            while ((long) (width / stepX) * (height / stepY) > MAX_DETAIL_PIXELS) {
+                int spareX = width / stepX / target[0];
+                int spareY = height / stepY / target[1];
+                if (Math.max(spareX, spareY) < 2) {
+                    break;
+                }
+                if (spareX >= spareY) {
+                    stepX *= 2;
+                } else {
+                    stepY *= 2;
+                }
             }
             var param = again.getDefaultReadParam();
             param.setSourceSubsampling(stepX, stepY, 0, 0);
-            return resize(again.read(0, param), target[0], target[1], false);
+            var decoded = again.read(0, param);
+            return S2ImageShrinker.isSuitable(decoded.getWidth(), decoded.getHeight())
+                    ? S2ImageShrinker.shrink(decoded, target[0], target[1])
+                    : resize(decoded, target[0], target[1], false);
         });
-    }
-
-    /** 몇 픽셀마다 하나씩 읽으면 {@code least} 이상 남는지 (1, 2, 4 …) */
-    private static int readStep(int size, long least) {
-        return (int) Math.max(1, Long.highestOneBit(size / least));
     }
 
     /** 제한 안에 들어가는 너비·높이 (키우지 않음) */

@@ -50,7 +50,8 @@ import javax.imageio.ImageTypeSpecifier;
  */
 final class S2ImageShrinker extends WritableRaster {
 
-    /** 원본이 이보다 낮으면 다 푸는 것보다 줄 버퍼가 더 클 수 있어 쓰지 않는다 */
+    /** 원본이 이보다 넓은데 {@link #MIN_HEIGHT}보다 낮으면 그림보다 줄 버퍼가 더 커진다 */
+    private static final int WIDE = 16_384;
     private static final int MIN_HEIGHT = 64;
     /** 원본 한 줄이 영향을 주는 목표 줄은 많아야 5개 */
     private static final int OPEN_ROWS = 6;
@@ -125,7 +126,7 @@ final class S2ImageShrinker extends WritableRaster {
         // 이 두 형식만 대상 그림에 위에서부터 차례로 써 넣는다
         var format = reader.getFormatName().toLowerCase(Locale.ROOT);
         var sourceHeight = reader.getHeight(0);
-        if (!(format.equals("jpeg") || format.equals("png")) || sourceHeight < MIN_HEIGHT) {
+        if (!(format.equals("jpeg") || format.equals("png")) || !isSuitable(reader.getWidth(0), sourceHeight)) {
             return null;
         }
         S2ImageShrinker shrinker = null;
@@ -145,9 +146,38 @@ final class S2ImageShrinker extends WritableRaster {
             // 줄 순서가 뒤섞인 그림(인터레이스 PNG)이거나 JDK 가 다른 방법으로 써 넣음
             return null;
         } finally {
-            if (shrinker != null && shrinker.converter != null) {
-                shrinker.converter.dispose();
+            if (shrinker != null) {
+                shrinker.dispose();
             }
+        }
+    }
+
+    /** 원본이 이 크기일 때 줄 버퍼가 그림보다 작은지 */
+    static boolean isSuitable(int width, int height) {
+        return width <= WIDE || height >= MIN_HEIGHT;
+    }
+
+    /**
+     * 이미 푼 그림을 같은 방법으로 줄인다. 크기를 키우는 데는 쓰지 않는다.
+     *
+     * @param image  원본 ({@link #isSuitable}인 크기)
+     * @param width  목표 너비 (원본 이하)
+     * @param height 목표 높이 (원본 이하)
+     * @return 줄인 그림
+     */
+    static BufferedImage shrink(BufferedImage image, int width, int height) {
+        var shrinker = new S2ImageShrinker(new ImageTypeSpecifier(image), image.getWidth(), image.getHeight(), width, height);
+        try {
+            shrinker.setRect(0, 0, image.getRaster());
+            return shrinker.result;
+        } finally {
+            shrinker.dispose();
+        }
+    }
+
+    private void dispose() {
+        if (converter != null) {
+            converter.dispose();
         }
     }
 
@@ -178,7 +208,7 @@ final class S2ImageShrinker extends WritableRaster {
                 && Arrays.stream(colorModel.getComponentSize()).allMatch(bits -> bits == 8);
     }
 
-    /** JPEG: 한 줄씩 받음 */
+    /** JPEG: 한 줄씩 받음, 이미 푼 그림: 모든 줄을 한 번에 받음 */
     @Override
     public void setRect(int dx, int dy, Raster source) {
         for (int i = 0; i < source.getHeight(); i++) {
