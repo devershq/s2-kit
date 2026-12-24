@@ -525,6 +525,7 @@ String safe = SANITIZER.sanitize(request.body());
 String text = SANITIZER.toPlainText(safe);                    // for search, previews, length checks
 byte[] image = S2ImageUtil.reencodeToFit(uploaded, 2048, 2048);
 byte[] photo = S2ImageUtil.sanitizeToFit(uploaded, 2048, 2048, 2 * 1024 * 1024);  // shrunk in the browser — no second encode under 2 MB
+Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(uploaded, List.of(2048, 1440, 640), 2 * 1024 * 1024);  // thumbnails too — decodes the photo once
 ```
 
 The bundle is rebuilt with `tools/editor-bundle/build.sh` (exact versions in its `package.json`). The script rewrites the

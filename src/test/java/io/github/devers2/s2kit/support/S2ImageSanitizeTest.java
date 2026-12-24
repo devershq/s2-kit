@@ -3,6 +3,8 @@ package io.github.devers2.s2kit.support;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +12,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Random;
 import java.util.zip.CRC32;
 
@@ -152,6 +155,59 @@ class S2ImageSanitizeTest {
         byte[] clean = S2ImageUtil.sanitizeToFit(dirty, 2048, 2048, 1);
         assertTrue(clean.length <= plain.length);
         assertFalse(contains(clean, "GPS-LOCATION"));
+    }
+
+    @Test
+    void 여러_크기를_한_번에_만들면_따로_만든_것과_같다() throws Exception {
+        byte[] photo = insertJpegSegment(write(noise(1201, 800, BufferedImage.TYPE_INT_RGB), "jpg"), 0xFE, "SECRET-COMMENT");
+        // 2048: 무손실로 둠, 1000: 다시 저장
+        for (int largest : new int[] { 2048, 1000 }) {
+            var sizes = S2ImageUtil.sanitizeToFit(photo, List.of(300, largest, 640), Long.MAX_VALUE);
+            assertEquals(List.of(largest, 640, 300), List.copyOf(sizes.keySet()), "큰 것부터");
+            assertArrayEquals(S2ImageUtil.sanitizeToFit(photo, largest, largest), sizes.get(largest));
+            for (int side : new int[] { 640, 300 }) {
+                var alone = ImageIO.read(new ByteArrayInputStream(S2ImageUtil.resizeToFit(sizes.get(largest), side, side)));
+                var made = ImageIO.read(new ByteArrayInputStream(sizes.get(side)));
+                assertEquals(side, made.getWidth());
+                assertEquals(alone.getHeight(), made.getHeight());
+                assertEquals((byte) 0xFF, sizes.get(side)[0], "JPEG");
+                assertFalse(contains(sizes.get(side), "SECRET-COMMENT"));
+            }
+        }
+    }
+
+    @Test
+    void 사진이_이미_작으면_위_크기와_같은_배열이다() throws Exception {
+        byte[] photo = write(noise(700, 500, BufferedImage.TYPE_INT_RGB), "jpg");
+        var sizes = S2ImageUtil.sanitizeToFit(photo, List.of(2048, 1440, 640), Long.MAX_VALUE);
+        assertSame(sizes.get(2048), sizes.get(1440));
+        assertNotSame(sizes.get(1440), sizes.get(640));
+    }
+
+    @Test
+    void 여러_크기도_바로_세우고_형식을_맞춘다() throws Exception {
+        // 옆으로 누워 저장된 세로 사진(EXIF 방향 6)
+        byte[] lying = insertJpegSegment(write(noise(900, 600, BufferedImage.TYPE_INT_RGB), "jpg"), 0xE1,
+                "Exif\0\0MM\0*\0\0\0\b\0\1\1\22\0\3\0\0\0\1\0\6\0\0\0\0\0\0");
+        for (byte[] image : S2ImageUtil.sanitizeToFit(lying, List.of(2048, 300), Long.MAX_VALUE).values()) {
+            var upright = ImageIO.read(new ByteArrayInputStream(image));
+            assertEquals(upright.getHeight() * 2, upright.getWidth() * 3);
+        }
+
+        // 다시 저장해도 작아지지 않아 PNG 원본을 두면 작은 크기도 PNG
+        byte[] transparent = write(noise(300, 200, BufferedImage.TYPE_INT_ARGB), "png");
+        var sizes = S2ImageUtil.sanitizeToFit(transparent, List.of(2048, 100), 1);
+        assertEquals((byte) 0x89, sizes.get(2048)[0]);
+        assertEquals((byte) 0x89, sizes.get(100)[0]);
+        assertTrue(ImageIO.read(new ByteArrayInputStream(sizes.get(100))).getColorModel().hasAlpha());
+    }
+
+    @Test
+    void 크기가_없거나_잘못되면_거절한다() throws Exception {
+        byte[] photo = write(noise(30, 20, BufferedImage.TYPE_INT_RGB), "jpg");
+        assertThrows(IllegalArgumentException.class, () -> S2ImageUtil.sanitizeToFit(photo, List.of(), 1));
+        assertThrows(IllegalArgumentException.class, () -> S2ImageUtil.sanitizeToFit(photo, List.of(100, 0), 1));
+        assertThrows(IllegalArgumentException.class, () -> S2ImageUtil.sanitizeToFit(photo, List.of(100), 0));
     }
 
     @Test

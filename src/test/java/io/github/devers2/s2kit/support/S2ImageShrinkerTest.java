@@ -96,7 +96,8 @@ class S2ImageShrinkerTest {
                 new BufferedImage(300, 200, BufferedImage.TYPE_3BYTE_BGR), new BufferedImage(300, 200, BufferedImage.TYPE_INT_ARGB),
                 new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_GRAY), new BufferedImage(300, 200, BufferedImage.TYPE_USHORT_GRAY),
                 new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_INDEXED), new BufferedImage(300, 200, BufferedImage.TYPE_BYTE_BINARY),
-                image(rgb, false, DataBuffer.TYPE_USHORT), image(rgb, true, DataBuffer.TYPE_USHORT), image(gray, true, DataBuffer.TYPE_BYTE) };
+                image(rgb, false, DataBuffer.TYPE_USHORT), image(rgb, true, DataBuffer.TYPE_USHORT), image(gray, true, DataBuffer.TYPE_BYTE),
+                image(gray, true, DataBuffer.TYPE_USHORT) };
         for (var source : sources) {
             var png = write(quarters(source), "png", false);
             var shrunk = shrink(png, 90, 70);
@@ -104,14 +105,40 @@ class S2ImageShrinkerTest {
             assertEquals("90x70", shrunk.getWidth() + "x" + shrunk.getHeight());
             assertEquals(source.getColorModel().hasAlpha(), shrunk.getColorModel().hasAlpha());
             // 전체를 풀어 그린 색과 비교한다
+            var decoded = read(png);
             var full = new BufferedImage(300, 200, BufferedImage.TYPE_INT_ARGB);
-            full.createGraphics().drawImage(read(png), 0, 0, null);
+            full.createGraphics().drawImage(decoded, 0, 0, null);
             for (int[] at : new int[][] { { 20, 15 }, { 70, 15 }, { 20, 55 }, { 70, 55 } }) {
-                var expected = new Color(full.getRGB(at[0] * 300 / 90, at[1] * 200 / 70), true);
+                int x = at[0] * 300 / 90;
+                int y = at[1] * 200 / 70;
+                var expected = new Color(full.getRGB(x, y), true);
+                if (decoded.getColorModel().getColorSpace().getType() == ColorSpace.TYPE_GRAY) {
+                    // drawImage 는 투명도가 있는 회색을 밝게 바꾸므로 파일에 저장된 값과 비교한다
+                    int value = decoded.getRaster().getSample(x, y, 0) >> decoded.getSampleModel().getSampleSize(0) - 8;
+                    expected = new Color(value, value, value);
+                }
                 var actual = new Color(shrunk.getRGB(at[0], at[1]), true);
                 assertTrue(Math.abs(expected.getRed() - actual.getRed()) <= 2 && Math.abs(expected.getGreen() - actual.getGreen()) <= 2
                         && Math.abs(expected.getBlue() - actual.getBlue()) <= 2 && expected.getAlpha() == actual.getAlpha(),
                         source + " " + expected + " " + actual);
+            }
+        }
+    }
+
+    // Java 는 투명도가 있는 회색 그림을 그릴 때 밝게 바꾼다(128 → 188)
+    @Test
+    void grayWithAlphaKeepsItsBrightness() throws IOException {
+        for (int type : new int[] { DataBuffer.TYPE_BYTE, DataBuffer.TYPE_USHORT }) {
+            var source = image(ColorSpace.CS_GRAY, true, type);
+            int max = type == DataBuffer.TYPE_BYTE ? 255 : 65_535;
+            for (int i = 0; i < 300 * 200; i++) {
+                source.getRaster().setPixel(i % 300, i / 300, new int[] { max / 255 * 128, max });
+            }
+            var png = write(source, "png", false);
+            for (int size : new int[] { 300, 250, 150 }) { // 그대로, 줄임, 정확히 반
+                assertEquals(128, red(S2ImageUtil.imageResize(new ByteArrayInputStream(png), size, size, true), 50, 50));
+                assertEquals(128, red(S2ImageUtil.scaleToFit(source, 200, 200), 50, 50));
+                assertEquals(128, read(S2ImageUtil.reencodeToFit(png, size, size)).getRaster().getSample(50, 50, 0) >> (size == 300 && max > 255 ? 8 : 0));
             }
         }
     }
@@ -154,6 +181,36 @@ class S2ImageShrinkerTest {
                 }
             }
         }
+    }
+
+    // 이미 푼 그림은 원본 픽셀 16개만 섞어 줄여, 반보다 작게 줄이면 가는 선이 빠졌다
+    @Test
+    void decodedImagesBlendThinLinesToo() {
+        for (int type : new int[] { BufferedImage.TYPE_INT_RGB, BufferedImage.TYPE_INT_ARGB, BufferedImage.TYPE_INT_ARGB_PRE, BufferedImage.TYPE_3BYTE_BGR,
+                BufferedImage.TYPE_4BYTE_ABGR, BufferedImage.TYPE_USHORT_565_RGB, BufferedImage.TYPE_BYTE_GRAY, BufferedImage.TYPE_USHORT_GRAY,
+                BufferedImage.TYPE_BYTE_BINARY, BufferedImage.TYPE_BYTE_INDEXED }) {
+            var stripes = new BufferedImage(420, 310, type);
+            for (int x = 0; x < 420; x++) {
+                for (int y = 0; y < 310; y++) {
+                    stripes.setRGB(x, y, x % 2 == 0 ? 0xff000000 : 0xffffffff);
+                }
+            }
+            for (var image : new BufferedImage[] { stripes, stripes.getSubimage(10, 5, 400, 300) }) { // 부분 그림은 원본과 픽셀을 함께 쓴다
+                for (int size : new int[] { 200, 125, 50 }) {
+                    var small = S2ImageUtil.scaleToFit(image, size, size);
+                    assertEquals(size, small.getWidth());
+                    assertEquals(image.getColorModel().hasAlpha(), small.getColorModel().hasAlpha());
+                    for (int x = 5; x < size - 5; x++) {
+                        var color = new Color(small.getRGB(x, small.getHeight() / 2), true);
+                        assertEquals(127, color.getRed(), 12, "type " + type + " x=" + x);
+                        assertEquals(255, color.getAlpha());
+                    }
+                }
+            }
+            assertSame(stripes, S2ImageUtil.scaleToFit(stripes, 420, 420));
+        }
+        // 그림보다 줄 버퍼가 더 커지는 넓고 낮은 그림
+        assertEquals("2000x1", size(S2ImageUtil.scaleToFit(new BufferedImage(20_000, 10, BufferedImage.TYPE_INT_RGB), 2000, 2000)));
     }
 
     // 여러 장을 동시에 줄여도 서버 메모리가 모자라지 않게, 원본을 통째로 풀지 않는다

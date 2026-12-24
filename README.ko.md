@@ -518,6 +518,7 @@ String safe = SANITIZER.sanitize(request.body());
 String text = SANITIZER.toPlainText(safe);                    // 검색·미리보기·길이 검사용
 byte[] image = S2ImageUtil.reencodeToFit(uploaded, 2048, 2048);
 byte[] photo = S2ImageUtil.sanitizeToFit(uploaded, 2048, 2048, 2 * 1024 * 1024);  // 브라우저에서 줄인 사진 — 2MB 안이면 두 번 압축하지 않음
+Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(uploaded, List.of(2048, 1440, 640), 2 * 1024 * 1024);  // 썸네일까지 여러 크기 — 사진은 한 번만 풂
 ```
 
 묶음은 `tools/editor-bundle/build.sh` 로 다시 만듭니다(정확한 버전은 그 폴더의 `package.json`). 스크립트가 ES2021 이후 호출 몇 개를 ES2020 으로 바꾸고

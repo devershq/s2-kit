@@ -23,6 +23,8 @@ package io.github.devers2.s2kit.support;
 import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
 import java.awt.image.ComponentColorModel;
@@ -59,11 +61,16 @@ final class S2ImageShrinker extends WritableRaster {
     private final int sourceWidth;
     private final int sourceHeight;
     private final int channels;
-    /** 샘플이 이미 8비트 sRGB 순서라 색 변환이 필요 없음 */
+    /** 투명도가 있음 */
+    private boolean alpha;
+    /** 샘플을 그대로 쓸 수 있는 형식(8·16비트 sRGB·회색). 그 밖에는 한 줄씩 그려 sRGB 로 바꾼다 */
     private final boolean direct;
+    private final boolean wide;
     private final byte[] samples;
-    private final int[] rawSamples;
+    /** 색을 바꾸기 전의 원본 한 줄 */
     private final BufferedImage rawLine;
+    /** 줄마다 다시 쓰는 버퍼 */
+    private Object rawPixels;
     private final Graphics2D converter;
     private final int[] colors;
 
@@ -87,18 +94,17 @@ final class S2ImageShrinker extends WritableRaster {
         this.sourceWidth = sourceWidth;
         this.sourceHeight = sourceHeight;
         var colorModel = type.getColorModel();
-        var alpha = colorModel.hasAlpha();
+        alpha = colorModel.hasAlpha();
         channels = alpha ? 4 : 3;
         direct = isDirect(colorModel);
+        wide = colorModel.getTransferType() == DataBuffer.TYPE_USHORT;
         if (direct) {
-            samples = new byte[sourceWidth * channels];
-            rawSamples = null;
+            samples = new byte[sourceWidth * getNumBands()];
             rawLine = null;
             converter = null;
             colors = null;
         } else {
             samples = null;
-            rawSamples = new int[sourceWidth * getNumBands()];
             rawLine = type.createBufferedImage(sourceWidth, 1);
             var converted = new BufferedImage(sourceWidth, 1, alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
             converter = converted.createGraphics();
@@ -175,6 +181,46 @@ final class S2ImageShrinker extends WritableRaster {
         }
     }
 
+    /** 위에서부터 한 줄씩 채워 준다 */
+    @FunctionalInterface
+    interface Lines {
+        /** 다음 줄의 8비트 샘플을 픽셀 순서대로 채운다 */
+        void next(byte[] samples) throws IOException;
+    }
+
+    /**
+     * 색으로 해석하지 않고 저장된 샘플 값 그대로 줄인다. 크기를 키우는 데는 쓰지 않는다.
+     *
+     * @param lines        원본 ({@link #isSuitable}인 크기)
+     * @param bands        픽셀 하나의 샘플 수 (1·3·4)
+     * @param sourceWidth  원본 너비
+     * @param sourceHeight 원본 높이
+     * @param width        목표 너비 (원본 이하)
+     * @param height       목표 높이 (원본 이하)
+     * @return 샘플을 빨강·초록·파랑·투명도 자리에 차례로 담은 그림 (하나뿐이면 세 자리에 같은 값)
+     * @throws IOException 원본을 읽지 못했을 때
+     */
+    static BufferedImage shrinkSamples(Lines lines, int bands, int sourceWidth, int sourceHeight, int width, int height) throws IOException {
+        var model = new ComponentColorModel(ColorSpace.getInstance(bands == 1 ? ColorSpace.CS_GRAY : ColorSpace.CS_sRGB), bands == 4, false,
+                bands == 4 ? Transparency.TRANSLUCENT : Transparency.OPAQUE, DataBuffer.TYPE_BYTE);
+        var shrinker = new S2ImageShrinker(new ImageTypeSpecifier(model, model.createCompatibleSampleModel(1, 1)), sourceWidth, sourceHeight,
+                width, height);
+        shrinker.alpha = false; // 네 번째 샘플도 투명도가 아니라 값(검정 잉크 등)이다
+        while (shrinker.nextLine < sourceHeight) {
+            lines.next(shrinker.samples);
+            shrinker.addLine();
+        }
+        return shrinker.result;
+    }
+
+    /**
+     * 밝기를 바꾸지 않고 8비트 sRGB 로 바꾼다. 회색 그림을 {@code getRGB} 로 읽거나 투명도가 있는 회색 그림을 {@code drawImage} 로 그리면
+     * Java 가 밝게 바꾼다(128 → 188).
+     */
+    static BufferedImage toRgb(BufferedImage image) {
+        return shrink(image, image.getWidth(), image.getHeight());
+    }
+
     private void dispose() {
         if (converter != null) {
             converter.dispose();
@@ -203,9 +249,15 @@ final class S2ImageShrinker extends WritableRaster {
     }
 
     private static boolean isDirect(ColorModel colorModel) {
-        return colorModel instanceof ComponentColorModel && colorModel.getColorSpace().isCS_sRGB()
-                && colorModel.getTransferType() == DataBuffer.TYPE_BYTE && !colorModel.isAlphaPremultiplied()
-                && Arrays.stream(colorModel.getComponentSize()).allMatch(bits -> bits == 8);
+        var colors = colorModel.getColorSpace();
+        int type = colorModel.getTransferType();
+        return colorModel instanceof ComponentColorModel && (colors.isCS_sRGB() || colors.getType() == ColorSpace.TYPE_GRAY)
+                && (type == DataBuffer.TYPE_BYTE || type == DataBuffer.TYPE_USHORT) && !colorModel.isAlphaPremultiplied()
+                && Arrays.stream(colorModel.getComponentSize()).allMatch(bits -> bits == (type == DataBuffer.TYPE_BYTE ? 8 : 16));
+    }
+
+    private static byte narrow(int sample) {
+        return (byte) (sample * 255 + 32_895 >> 16);
     }
 
     /** JPEG: 한 줄씩 받음, 이미 푼 그림: 모든 줄을 한 번에 받음 */
@@ -224,10 +276,17 @@ final class S2ImageShrinker extends WritableRaster {
                 continue;
             }
             var y = source.getMinY() + i;
-            if (direct) {
+            if (direct && wide) {
+                var line16 = source.getPixels(source.getMinX(), y, sourceWidth, 1, (int[]) rawPixels);
+                for (int at = 0; at < samples.length; at++) {
+                    samples[at] = narrow(line16[at]);
+                }
+                rawPixels = line16;
+            } else if (direct) {
                 source.getDataElements(source.getMinX(), y, sourceWidth, 1, samples);
             } else {
-                source.getPixels(source.getMinX(), y, sourceWidth, 1, rawSamples);
+                rawPixels = source.getDataElements(source.getMinX(), y, sourceWidth, 1, rawPixels);
+                rawLine.getRaster().setDataElements(0, 0, sourceWidth, 1, rawPixels);
             }
             addLine();
         }
@@ -237,14 +296,13 @@ final class S2ImageShrinker extends WritableRaster {
     @Override
     public void setPixel(int x, int y, int[] pixel) {
         requireNext(x, y);
-        int bands = getNumBands();
-        int at = x * bands;
-        for (int band = 0; band < bands; band++) {
-            if (direct) {
-                samples[at + band] = (byte) pixel[band];
-            } else {
-                rawSamples[at + band] = pixel[band];
+        if (direct) {
+            int bands = getNumBands();
+            for (int band = 0, at = x * bands; band < bands; band++) {
+                samples[at + band] = wide ? narrow(pixel[band]) : (byte) pixel[band];
             }
+        } else {
+            rawLine.getRaster().setPixel(x, 0, pixel);
         }
         if (++nextX == sourceWidth) {
             nextX = 0;
@@ -259,12 +317,21 @@ final class S2ImageShrinker extends WritableRaster {
     }
 
     private void addLine() {
-        if (direct) {
+        if (direct && samples.length == line.length) {
             for (int i = 0; i < line.length; i++) {
                 line[i] = samples[i] & 0xFF;
             }
+        } else if (direct) { // 회색은 밝기 하나를 빨강·초록·파랑에 똑같이 쓴다
+            for (int i = 0, at = 0; i < line.length; i += channels, at += channels - 2) {
+                float gray = samples[at] & 0xFF;
+                line[i] = gray;
+                line[i + 1] = gray;
+                line[i + 2] = gray;
+                if (channels == 4) {
+                    line[i + 3] = samples[at + 1] & 0xFF;
+                }
+            }
         } else {
-            rawLine.getRaster().setPixels(0, 0, sourceWidth, 1, rawSamples);
             converter.drawImage(rawLine, 0, 0, null);
             for (int x = 0, i = 0; x < sourceWidth; x++, i += channels) {
                 int color = colors[x];
@@ -276,12 +343,12 @@ final class S2ImageShrinker extends WritableRaster {
                 }
             }
         }
-        if (channels == 4) { // 보이지 않는 픽셀의 색이 섞이지 않게 한다
+        if (alpha) { // 보이지 않는 픽셀의 색이 섞이지 않게 한다
             for (int i = 0; i < line.length; i += 4) {
-                float alpha = line[i + 3] / 255f;
-                line[i] *= alpha;
-                line[i + 1] *= alpha;
-                line[i + 2] *= alpha;
+                float opacity = line[i + 3] / 255f;
+                line[i] *= opacity;
+                line[i + 1] *= opacity;
+                line[i + 2] *= opacity;
             }
         }
         for (int row = nextRow; row < down.first.length && down.first[row] <= nextLine; row++) {
@@ -317,23 +384,18 @@ final class S2ImageShrinker extends WritableRaster {
             float red = 0;
             float green = 0;
             float blue = 0;
-            float alpha = 0;
+            float fourth = 0;
             for (float weight : weights) {
                 red += sum[i] * weight;
                 green += sum[i + 1] * weight;
                 blue += sum[i + 2] * weight;
                 if (channels == 4) {
-                    alpha += sum[i + 3] * weight;
+                    fourth += sum[i + 3] * weight;
                 }
                 i += channels;
             }
-            if (channels == 4) {
-                int opacity = toByte(alpha);
-                float scale = opacity == 0 ? 0 : 255f / alpha;
-                resultPixels[at + x] = opacity << 24 | toByte(red * scale) << 16 | toByte(green * scale) << 8 | toByte(blue * scale);
-            } else {
-                resultPixels[at + x] = toByte(red) << 16 | toByte(green) << 8 | toByte(blue);
-            }
+            float scale = !alpha ? 1 : toByte(fourth) == 0 ? 0 : 255f / fourth;
+            resultPixels[at + x] = toByte(fourth) << 24 | toByte(red * scale) << 16 | toByte(green * scale) << 8 | toByte(blue * scale);
         }
     }
 

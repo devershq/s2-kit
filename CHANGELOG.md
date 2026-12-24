@@ -76,6 +76,7 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
   image data untouched (lossless, so photos shrunk in the browser are not compressed twice). When it must re-encode, it
   writes JPEG unless the image has transparency, otherwise PNG. `sanitizeToFit(image, w, h, losslessMaxBytes)` also
   re-encodes a fitting file larger than that many bytes, and keeps the stripped original if re-encoding does not make it smaller.
+  `sanitizeToFit(image, List.of(2048, 1440, 640), losslessMaxBytes)` makes several sizes (photo and thumbnails) while decoding it once.
 - `licenses/NOTICE` lists jsoup and the Tiptap bundle; the bundle's license texts are in `vendor/tiptap.bundle.LICENSES.txt`.
 
 ### Changed
@@ -120,8 +121,10 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 - `initializeS2DomEvents`: reusing the same `XMLHttpRequest` stacked up listeners.
 - `S2Swipe`: `destroy()` during the slide-out still called `onSwipe`. `S2Editor`: an image upload or link prompt that ended after `destroy()` caused errors, and the uploading mark disappeared early when uploads overlapped.
 - `S2Util.validate`: messages for a field without a `title` contained `[null]`. `replaceChildren` inserted text nodes as `[object Text]`. The fallback of `copyText` also works inside an open dialog.
-- `S2ImageUtil`: strokes of text and thin lines partly disappeared from shrunk images; `resizeToFit`, `reencodeToFit` and `sanitizeToFit` could return an image one pixel too small (2048×1366 fitted to 1440 became 1439 wide).
-- Performance: `S2PdfUtil` reads images to merge one at a time and each PDF to merge only once. `S2ImageUtil` shrinks JPEG and PNG line by line while reading, so a large photo never needs its full size in memory. `S2S3FileManagerImpl.writeFile(Path, …)` skips the temporary file. `S2CollectionUtil.listSort` reads each sort value once, `S2MarkupUtil.removeIncompleteTag` makes a single pass, and `S2Util.fetch` parses JSON once.
+- `S2ImageUtil` (including `scaleToFit`) and `S2PdfUtil.shrinkPdfImages`: strokes of text and thin lines partly disappeared from shrunk images; `resizeToFit`, `reencodeToFit` and `sanitizeToFit` could return an image one pixel too small (2048×1366 fitted to 1440 became 1439 wide).
+- Gray images became brighter (128 turned into 188) when put into a PDF with `S2PdfUtil`, and when `S2ImageUtil` shrank a gray PNG with transparency or saved it as JPEG. Images with only two colors, such as a red stamp, became black and white in a PDF.
+- `S2PdfUtil.shrinkPdfImages`: the colors of a JPEG with an embedded color profile changed. Pictures that contain only grays are now stored as gray, which makes them smaller.
+- Performance: `S2PdfUtil` reads images to merge one at a time and each PDF to merge only once. `S2ImageUtil` shrinks JPEG and PNG line by line while reading, so a large photo never needs its full size in memory (`S2PdfUtil.shrinkPdfImages` does the same). `S2S3FileManagerImpl.writeFile(Path, …)` skips the temporary file. `S2CollectionUtil.listSort` reads each sort value once, `S2MarkupUtil.removeIncompleteTag` makes a single pass, and `S2Util.fetch` parses JSON once.
 - When a web application was redeployed without restarting the JVM (a WAR on Tomcat), the threads of the SFTP transfer watchdog (`S2TransferWatchdog`) and of the upload retries (`S2UploadQueue`) kept the old application in memory. They now end by themselves after 10 idle seconds. If you use SFTP, also call `S2ThreadUtil.shutdownCommonExecutor()` from s2-core as the application stops.
 - `S2FileUtil.move(…, overwrite=false)` overwrote an existing file on Linux — it now throws `FileAlreadyExistsException`.
 - `S2FileUtil.copy`/`move`: copying a directory into itself created folders endlessly (now an exception), and a file replaced an empty directory of the same name (now `FileAlreadyExistsException`).

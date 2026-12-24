@@ -22,6 +22,7 @@ package io.github.devers2.s2kit.support;
 
 import java.awt.Color;
 import java.awt.RenderingHints;
+import java.awt.color.ColorSpace;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -32,9 +33,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -65,7 +71,7 @@ public class S2ImageUtil {
     public static final long MAX_PIXELS = 100_000_000L;
 
     /** 한 줄씩 줄일 수 없는 그림을 건너뛰지 않고 모두 풀어도 되는 최대 픽셀 수 (1200만 화소 사진 4032×3024 까지) */
-    private static final long MAX_DETAIL_PIXELS = 12_600_000L;
+    static final long MAX_DETAIL_PIXELS = 12_600_000L;
 
     private S2ImageUtil() {
     }
@@ -253,7 +259,7 @@ public class S2ImageUtil {
      * @throws S2RuntimeException 이미지가 아니거나 {@link #MAX_PIXELS}를 넘을 때
      */
     public static byte[] resizeToFit(byte[] image, int maxWidth, int maxHeight) {
-        return fit(image, maxWidth, maxHeight, FitMode.RESIZE, Long.MAX_VALUE);
+        return fit(image, maxWidth, maxHeight, FitMode.RESIZE, Long.MAX_VALUE).bytes();
     }
 
     /**
@@ -276,7 +282,7 @@ public class S2ImageUtil {
      * @throws S2RuntimeException If not an image or larger than {@link #MAX_PIXELS} | 이미지가 아니거나 {@link #MAX_PIXELS}를 넘을 때
      */
     public static byte[] reencodeToFit(byte[] image, int maxWidth, int maxHeight) {
-        return fit(image, maxWidth, maxHeight, FitMode.REENCODE, Long.MAX_VALUE);
+        return fit(image, maxWidth, maxHeight, FitMode.REENCODE, Long.MAX_VALUE).bytes();
     }
 
     /**
@@ -304,7 +310,7 @@ public class S2ImageUtil {
      * @throws S2RuntimeException If not an image or larger than {@link #MAX_PIXELS} | 이미지가 아니거나 {@link #MAX_PIXELS}를 넘을 때
      */
     public static byte[] sanitizeToFit(byte[] image, int maxWidth, int maxHeight) {
-        return fit(image, maxWidth, maxHeight, FitMode.SANITIZE, Long.MAX_VALUE);
+        return fit(image, maxWidth, maxHeight, FitMode.SANITIZE, Long.MAX_VALUE).bytes();
     }
 
     /**
@@ -328,7 +334,54 @@ public class S2ImageUtil {
         if (losslessMaxBytes < 1) {
             throw new IllegalArgumentException("losslessMaxBytes must be at least 1: " + losslessMaxBytes);
         }
-        return fit(image, maxWidth, maxHeight, FitMode.SANITIZE, losslessMaxBytes);
+        return fit(image, maxWidth, maxHeight, FitMode.SANITIZE, losslessMaxBytes).bytes();
+    }
+
+    /**
+     * Makes several sizes of an uploaded photo while decoding it only once. The largest size is exactly what
+     * {@link #sanitizeToFit(byte[], int, int, long)} returns; the smaller ones are made from the same decoded picture and use the same
+     * format. Faster than sanitizing first and then calling {@link #resizeToFit(byte[], int, int)} per thumbnail, and sharper, because no
+     * size is made from an already recompressed photo.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 올린 사진을 한 번만 풀어 여러 크기로 만든다. 가장 큰 크기는 {@link #sanitizeToFit(byte[], int, int, long)} 의 결과 그대로이고, 더 작은
+     * 크기는 이미 푼 그림에서 같은 형식으로 만든다. 정리한 뒤 썸네일마다 {@link #resizeToFit(byte[], int, int)} 를 부르는 것보다 빠르고, 다시 압축한
+     * 사진을 또 줄이지 않아 더 선명하다.
+     *
+     * <pre>{@code
+     * Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(upload, List.of(2048, 1440, 640), 2 * 1024 * 1024);
+     * }</pre>
+     *
+     * @param image            Image bytes | 이미지 바이트
+     * @param maxSides         Longest sides in pixels, in any order | 긴 변의 최대 길이 (픽셀, 순서는 상관없음)
+     * @param losslessMaxBytes Largest file kept without re-encoding | 다시 저장하지 않고 둘 최대 파일 크기 (바이트)
+     * @return Longest side → image, largest first; a photo that is already smaller than a side has the same array there as for the next
+     *         larger side | 긴 변 → 사진 (큰 것부터). 사진이 이미 그 크기보다 작으면 바로 위 크기와 같은 배열
+     * @throws S2RuntimeException If not an image or larger than {@link #MAX_PIXELS} | 이미지가 아니거나 {@link #MAX_PIXELS}를 넘을 때
+     */
+    public static Map<Integer, byte[]> sanitizeToFit(byte[] image, Collection<Integer> maxSides, long losslessMaxBytes) {
+        var sides = new TreeSet<Integer>(Comparator.reverseOrder());
+        sides.addAll(maxSides);
+        if (sides.isEmpty() || sides.last() < 1 || losslessMaxBytes < 1) {
+            throw new IllegalArgumentException("maxSides and losslessMaxBytes must be at least 1: " + maxSides + ", " + losslessMaxBytes);
+        }
+        var largest = fit(image, sides.first(), sides.first(), FitMode.SANITIZE, losslessMaxBytes);
+        var bytes = largest.bytes();
+        var format = bytes[0] == (byte) 0xFF ? "jpg" : "png"; // SANITIZE 의 결과는 JPEG 아니면 PNG
+        var sizes = new LinkedHashMap<Integer, byte[]>();
+        try {
+            for (var side : sides) {
+                var smaller = scaleToFit(largest.picture(), side, side);
+                if (smaller != largest.picture()) {
+                    bytes = encode(smaller, format);
+                }
+                sizes.put(side, bytes);
+            }
+        } catch (IOException e) {
+            throw new S2RuntimeException("Cannot fit the image size: " + e.getMessage(), e);
+        }
+        return sizes;
     }
 
     /* RESIZE: 바꿀 것이 없으면 원본, REENCODE: 늘 다시 저장(형식 유지), SANITIZE: 무손실로 메타데이터만 떼거나 다시 저장(불투명하면 JPEG) */
@@ -336,7 +389,11 @@ public class S2ImageUtil {
         RESIZE, REENCODE, SANITIZE
     }
 
-    private static byte[] fit(byte[] image, int maxWidth, int maxHeight, FitMode mode, long losslessMaxBytes) {
+    /** 맞춘 사진과 그것을 푼 그림 (바꿀 것이 없어 풀지 않았으면 {@code null}) */
+    private record Fitted(byte[] bytes, BufferedImage picture) {
+    }
+
+    private static Fitted fit(byte[] image, int maxWidth, int maxHeight, FitMode mode, long losslessMaxBytes) {
         Objects.requireNonNull(image, "image");
         if (maxWidth < 1 || maxHeight < 1) {
             throw new IllegalArgumentException("The maximum size must be at least 1: " + maxWidth + "x" + maxHeight);
@@ -355,14 +412,14 @@ public class S2ImageUtil {
                 var target = targetSize(width, height, quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight, true);
                 if (target[0] == width && target[1] == height && orientation <= 1) {
                     if (mode == FitMode.RESIZE) {
-                        return image;
+                        return new Fitted(image, null);
                     }
                     if (mode == FitMode.SANITIZE && (format.equals("jpeg") || format.equals("png"))) {
                         // 그림 데이터가 끝까지 풀리는지 확인한 뒤 메타데이터만 뗀다 — 다시 압축하지 않는다
                         var full = reader.read(0);
                         var stripped = format.equals("png") ? stripPngMetadata(image) : stripJpegMetadata(image);
                         if (stripped != null && stripped.length <= losslessMaxBytes) {
-                            return stripped;
+                            return new Fitted(stripped, full);
                         }
                         losslessFallback = stripped;
                         // 구조를 못 따라가면 이미 푼 그림을 다시 저장한다(입력은 앞으로만 읽으므로 다시 읽지 않음)
@@ -375,7 +432,7 @@ public class S2ImageUtil {
                 decoded = applyOrientation(decoded, orientation);
                 var jpeg = mode == FitMode.SANITIZE ? !decoded.getColorModel().hasAlpha() : format.equals("jpeg") || format.equals("jpg");
                 var encoded = encode(decoded, jpeg ? "jpg" : "png");
-                return losslessFallback != null && losslessFallback.length <= encoded.length ? losslessFallback : encoded;
+                return new Fitted(losslessFallback != null && losslessFallback.length <= encoded.length ? losslessFallback : encoded, decoded);
             });
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot fit the image size: " + e.getMessage(), e);
@@ -563,6 +620,9 @@ public class S2ImageUtil {
         var quarter = orientation >= 5; // 옆으로 누워 저장된 사진은 제한도 바꿔 적용한다
         var image = withReader(bytes, reader -> readScaled(reader, bytes, targetSize(reader.getWidth(0), reader.getHeight(0),
                 quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight, isFixedRate)));
+        if (image.getType() == BufferedImage.TYPE_CUSTOM && image.getColorModel().getColorSpace().getType() == ColorSpace.TYPE_GRAY) {
+            image = S2ImageShrinker.toRgb(image); // 투명도가 있는 회색 그림은 그리거나 JPEG 로 저장할 때 밝아진다
+        }
         return applyOrientation(image, orientation);
     }
 
@@ -597,7 +657,7 @@ public class S2ImageUtil {
     }
 
     /** 메모리의 파일 내용을 그대로 읽는다. {@link ImageIO#createImageInputStream}은 되감기용으로 임시 파일이나 메모리에 한 번 더 복사한다 */
-    private static final class BytesInput extends ImageInputStreamImpl {
+    static final class BytesInput extends ImageInputStreamImpl {
         private final byte[] data;
 
         BytesInput(byte[] data) {
@@ -664,10 +724,7 @@ public class S2ImageUtil {
             }
             var param = again.getDefaultReadParam();
             param.setSourceSubsampling(stepX, stepY, 0, 0);
-            var decoded = again.read(0, param);
-            return S2ImageShrinker.isSuitable(decoded.getWidth(), decoded.getHeight())
-                    ? S2ImageShrinker.shrink(decoded, target[0], target[1])
-                    : resize(decoded, target[0], target[1], false);
+            return resize(again.read(0, param), target[0], target[1], false);
         });
     }
 
@@ -704,6 +761,9 @@ public class S2ImageUtil {
         int newHeight = target[1];
         if (newWidth == width && newHeight == height) {
             return image;
+        }
+        if (S2ImageShrinker.isSuitable(width, height)) {
+            return S2ImageShrinker.shrink(image, newWidth, newHeight);
         }
         // TYPE_CUSTOM (e.g. some PNGs) cannot be constructed, so use a standard type | TYPE_CUSTOM 은 생성할 수 없으므로 표준 타입 사용
         var type = image.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;

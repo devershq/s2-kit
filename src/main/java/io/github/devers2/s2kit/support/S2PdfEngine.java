@@ -59,7 +59,6 @@ import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
-import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.rendering.ImageType;
@@ -863,7 +862,7 @@ final class S2PdfEngine {
                     checkImageSize(bytes);
                     watermarkImage = JPEGFactory.createFromByteArray(document, bytes);
                 } else {
-                    watermarkImage = LosslessFactory.createFromImage(document, decodeImage(bytes));
+                    watermarkImage = S2PdfImages.lossless(document, decodeImage(bytes));
                 }
                 float imgW = watermarkImage.getWidth();
                 float imgH = watermarkImage.getHeight();
@@ -895,7 +894,7 @@ final class S2PdfEngine {
                             checkImageSize(bytes);
                             xobj = JPEGFactory.createFromByteArray(document, bytes);
                         } else {
-                            xobj = LosslessFactory.createFromImage(document, decodeImage(bytes));
+                            xobj = S2PdfImages.lossless(document, decodeImage(bytes));
                         }
                         imageCache.put(imgStamp, xobj);
                         imageSizeCache.put(imgStamp, imgStamp.drawSize(xobj.getWidth(), xobj.getHeight()));
@@ -913,7 +912,7 @@ final class S2PdfEngine {
             for (var qrStamp : options.getQrCodes()) {
                 try {
                     var bytes = qrStamp.generateImageBytes();
-                    var xobj = LosslessFactory.createFromImage(document, decodeImage(bytes));
+                    var xobj = S2PdfImages.lossless(document, decodeImage(bytes));
                     qrCache.put(qrStamp, xobj);
                 } catch (Exception e) {
                     throw e instanceof IOException ioe ? ioe
@@ -1987,7 +1986,7 @@ final class S2PdfEngine {
                         bimg = S2ImageUtil.scaleToFit(bimg, limit[0], limit[1]);
                     }
                 }
-                pdImage = LosslessFactory.createFromImage(doc, bimg);
+                pdImage = S2PdfImages.lossless(doc, bimg);
             } else {
                 var bytes = rawBytes;
                 if (isJpeg(bytes)) {
@@ -2007,7 +2006,7 @@ final class S2PdfEngine {
                     }
                 }
                 pdImage = isJpeg(bytes) ? JPEGFactory.createFromByteArray(doc, bytes)
-                        : LosslessFactory.createFromImage(doc, decodeImage(bytes));
+                        : S2PdfImages.lossless(doc, decodeImage(bytes));
             }
 
             var quarter = orientation >= 5;
@@ -2143,13 +2142,10 @@ final class S2PdfEngine {
             if (scale >= 1 / SHRINK_MARGIN) {
                 return null;
             }
-            var step = Integer.highestOneBit(Math.max(1, (int) Math.floor(1 / scale)));
-            var decoded = image.getImage(null, step);
-            decoded = S2ImageUtil.scaleToFit(decoded, (int) Math.max(1, Math.round(width * scale)),
-                    (int) Math.max(1, Math.round(height * scale)));
+            var decoded = S2PdfImages.readShrunk(image, (int) Math.max(1, Math.round(width * scale)), (int) Math.max(1, Math.round(height * scale)));
             var shrunk = filters.contains(COSName.DCT_DECODE)
-                    ? JPEGFactory.createFromImage(doc, decoded, S2ImageUtil.JPEG_QUALITY)
-                    : LosslessFactory.createFromImage(doc, decoded);
+                    ? JPEGFactory.createFromImage(doc, S2PdfImages.grayIfPossible(decoded), S2ImageUtil.JPEG_QUALITY)
+                    : S2PdfImages.lossless(doc, decoded);
             // Keep the original when re-encoding did not make it smaller | 다시 넣어도 작아지지 않으면 원본 유지
             return shrunk.getCOSObject().getLength() < cos.getLength() ? shrunk : null;
         } catch (IOException | RuntimeException e) {
@@ -2197,14 +2193,14 @@ final class S2PdfEngine {
         });
     }
 
-    private interface ReaderAction<T> {
+    interface ReaderAction<T> {
         T apply(javax.imageio.ImageReader reader) throws IOException;
     }
 
-    private static <T> T withImageReader(byte[] bytes, ReaderAction<T> action) throws IOException {
-        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
-            var readers = input == null ? null : ImageIO.getImageReaders(input);
-            if (readers == null || !readers.hasNext()) {
+    static <T> T withImageReader(byte[] bytes, ReaderAction<T> action) throws IOException {
+        try (var input = new S2ImageUtil.BytesInput(bytes)) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
                 throw new S2LocalizedIOException(isWebp(bytes)
                         ? "Add com.twelvemonkeys.imageio:imageio-webp to the dependencies to read WebP images"
                         : "Unsupported image format or damaged image file (supported: " + String.join(", ", ImageIO.getReaderFormatNames()) + ")",
@@ -2336,7 +2332,7 @@ final class S2PdfEngine {
                 checkImageSize(watermark.image);
                 image = JPEGFactory.createFromByteArray(document, watermark.image);
             } else {
-                image = LosslessFactory.createFromImage(document, decodeImage(watermark.image));
+                image = S2PdfImages.lossless(document, decodeImage(watermark.image));
             }
         } catch (IOException e) {
             throw new IOException("Cannot read the watermark image: " + e.getMessage(), e);
