@@ -39,6 +39,7 @@ import java.util.Set;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 
 import io.github.devers2.s2kit.S2KitMessages;
@@ -62,6 +63,9 @@ public class S2ImageUtil {
      * about 400MB as ARGB) | 디코딩할 최대 픽셀 수. 작은 파일이 거대한 해상도를 선언해 메모리를 고갈시키지 못하도록 함 (1억 픽셀, ARGB 약 400MB)
      */
     public static final long MAX_PIXELS = 100_000_000L;
+
+    /** 한 줄씩 줄일 수 없는 그림에서, 화질을 위해 넉넉히 풀어도 되는 최대 픽셀 수 */
+    private static final long MAX_DETAIL_PIXELS = 12_000_000L;
 
     private S2ImageUtil() {
     }
@@ -230,12 +234,12 @@ public class S2ImageUtil {
 
     /**
      * Fits an image within {@code maxWidth} x {@code maxHeight} (keeping the ratio), upright per its EXIF orientation.
-     * Large images are read subsampled, so a 50-megapixel photo never needs its full size in memory. Returns the
+     * JPEG and PNG are shrunk line by line while being read, so a 50-megapixel photo never needs its full size in memory. Returns the
      * same array when nothing changes (already small enough and upright).
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 이미지를 비율을 지켜 {@code maxWidth} x {@code maxHeight} 안에 맞추고, EXIF 방향대로 바로 세운다. 큰 이미지는 처음부터 줄여 읽어(서브샘플링)
+     * 이미지를 비율을 지켜 {@code maxWidth} x {@code maxHeight} 안에 맞추고, EXIF 방향대로 바로 세운다. JPEG·PNG 는 읽으면서 한 줄씩 줄여
      * 5천만 화소 사진도 원래 크기만큼 메모리를 쓰지 않는다. 바꿀 것이 없으면(이미 작고 바로 서 있으면) 같은 배열을 돌려준다.
      * <ul>
      * <li>형식: JPEG 는 JPEG(품질 {@link #JPEG_QUALITY}), 그 외는 PNG(투명도 유지, 무손실)로 쓴다.</li>
@@ -339,33 +343,17 @@ public class S2ImageUtil {
         }
         var orientation = exifOrientation(image);
         var quarter = orientation >= 5;
-        try (var imageInput = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
-            var readers = imageInput == null ? null : ImageIO.getImageReaders(imageInput);
-            if (readers == null || !readers.hasNext()) {
-                throw new S2LocalizedIOException("Cannot read the image (unsupported format or damaged file, " + image.length
-                        + " bytes; supported: " + String.join(", ", ImageIO.getReaderFormatNames()) + ")",
-                        S2KitMessages.key("s2kit.image.unreadable"));
-            }
-            var reader = readers.next();
-            BufferedImage decoded;
-            /* 바이트 기준을 넘어 다시 저장할 때, 결과가 더 크면 대신 쓸 무손실 결과 */
-            byte[] losslessFallback = null;
-            String format;
-            try {
-                reader.setInput(imageInput, true, true);
-                format = reader.getFormatName().toLowerCase(Locale.ROOT);
+        try {
+            return withReader(image, reader -> {
+                BufferedImage decoded = null;
+                /* 바이트 기준을 넘어 다시 저장할 때, 결과가 더 크면 대신 쓸 무손실 결과 */
+                byte[] losslessFallback = null;
+                var format = reader.getFormatName().toLowerCase(Locale.ROOT);
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
-                if ((long) width * height > MAX_PIXELS) {
-                    throw new S2LocalizedIOException("Image resolution is too large: " + width + "x" + height + " (" + ((long) width * height)
-                            + " pixels, limit " + MAX_PIXELS + ")",
-                            S2KitMessages.key("s2kit.image.tooLarge"));
-                }
                 // Limits in stored orientation | 저장된 방향 기준 한도
-                int limitW = quarter ? maxHeight : maxWidth;
-                int limitH = quarter ? maxWidth : maxHeight;
-                var scale = Math.min(1.0, Math.min((double) limitW / width, (double) limitH / height));
-                if (scale >= 1.0 && orientation <= 1) {
+                var target = targetSize(width, height, quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight, true);
+                if (target[0] == width && target[1] == height && orientation <= 1) {
                     if (mode == FitMode.RESIZE) {
                         return image;
                     }
@@ -379,29 +367,16 @@ public class S2ImageUtil {
                         losslessFallback = stripped;
                         // 구조를 못 따라가면 이미 푼 그림을 다시 저장한다(입력은 앞으로만 읽으므로 다시 읽지 않음)
                         decoded = full;
-                    } else {
-                        decoded = null;
                     }
-                } else {
-                    decoded = null;
                 }
                 if (decoded == null) {
-                    var param = reader.getDefaultReadParam();
-                    // Read at 1/2, 1/4 ... while still at least the target size | 목표 크기 이상인 범위에서 1/2, 1/4 ... 로 읽음
-                    var step = Integer.highestOneBit(Math.max(1, (int) Math.floor(1 / scale)));
-                    if (step > 1) {
-                        param.setSourceSubsampling(step, step, 0, 0);
-                    }
-                    decoded = reader.read(0, param);
+                    decoded = readScaled(reader, image, target);
                 }
-                decoded = resize(decoded, (int) Math.round(width * scale), (int) Math.round(height * scale), true);
-            } finally {
-                reader.dispose();
-            }
-            decoded = applyOrientation(decoded, orientation);
-            var jpeg = mode == FitMode.SANITIZE ? !decoded.getColorModel().hasAlpha() : format.equals("jpeg") || format.equals("jpg");
-            var encoded = encode(decoded, jpeg ? "jpg" : "png");
-            return losslessFallback != null && losslessFallback.length <= encoded.length ? losslessFallback : encoded;
+                decoded = applyOrientation(decoded, orientation);
+                var jpeg = mode == FitMode.SANITIZE ? !decoded.getColorModel().hasAlpha() : format.equals("jpeg") || format.equals("jpg");
+                var encoded = encode(decoded, jpeg ? "jpg" : "png");
+                return losslessFallback != null && losslessFallback.length <= encoded.length ? losslessFallback : encoded;
+            });
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot fit the image size: " + e.getMessage(), e);
         }
@@ -581,26 +556,28 @@ public class S2ImageUtil {
         return readUpright(bytes, null, null, true);
     }
 
-    /**
-     * 바로 세우고 크기 제한 안에 맞춰 읽는다. 많이 줄일 때는 1/2, 1/4 … 로 읽어 큰 사진을 통째로 메모리에 풀지 않는다.
-     */
+    /** 바로 세우고 크기 제한 안에 맞춰 읽는다 */
     private static BufferedImage readUpright(byte[] bytes, Integer maxWidth, Integer maxHeight, boolean isFixedRate)
             throws IOException {
         var orientation = exifOrientation(bytes);
         var quarter = orientation >= 5; // 옆으로 누워 저장된 사진은 제한도 바꿔 적용한다
-        var image = readImage(new ByteArrayInputStream(bytes), quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight,
-                isFixedRate);
+        var image = withReader(bytes, reader -> readScaled(reader, bytes, targetSize(reader.getWidth(0), reader.getHeight(0),
+                quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight, isFixedRate)));
         return applyOrientation(image, orientation);
     }
 
+    @FunctionalInterface
+    private interface ReaderTask<T> {
+        T run(ImageReader reader) throws IOException;
+    }
+
     /** Reads the declared size first and refuses huge images before decoding | 선언된 크기를 먼저 읽어 거대한 이미지는 디코딩 전에 거부 */
-    private static BufferedImage readImage(InputStream in, Integer maxWidth, Integer maxHeight, boolean isFixedRate)
-            throws IOException {
-        try (var imageInput = ImageIO.createImageInputStream(in)) {
+    private static <T> T withReader(byte[] image, ReaderTask<T> task) throws IOException {
+        try (var imageInput = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
             var readers = imageInput == null ? null : ImageIO.getImageReaders(imageInput);
             if (readers == null || !readers.hasNext()) {
-                throw new S2LocalizedIOException("Cannot read the image (unsupported format or damaged file; supported: "
-                        + String.join(", ", ImageIO.getReaderFormatNames()) + ")",
+                throw new S2LocalizedIOException("Cannot read the image (unsupported format or damaged file, " + image.length
+                        + " bytes; supported: " + String.join(", ", ImageIO.getReaderFormatNames()) + ")",
                         S2KitMessages.key("s2kit.image.unreadable"));
             }
             var reader = readers.next();
@@ -612,23 +589,42 @@ public class S2ImageUtil {
                             + pixels + " pixels, limit " + MAX_PIXELS + ")",
                             S2KitMessages.key("s2kit.image.tooLarge"));
                 }
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
-                var target = targetSize(width, height, maxWidth, maxHeight, isFixedRate);
-                var param = reader.getDefaultReadParam();
-                param.setSourceSubsampling(readStep(width, target[0]), readStep(height, target[1]), 0, 0);
-                return resize(reader.read(0, param), target[0], target[1], false);
+                return task.run(reader);
             } finally {
                 reader.dispose();
             }
         }
     }
 
-    /**
-     * 몇 픽셀마다 하나씩 읽을지. 건너뛰어 읽은 그림은 보간이 되지 않아 글자·가는 선이 깨지므로, 목표의 2배 이상을 읽고 나머지는 보간으로 줄인다.
-     */
-    private static int readStep(int size, int target) {
-        return Math.max(1, Integer.highestOneBit(size / target / 2));
+    /** 목표 크기(원본 이하)로 읽는다. 큰 사진도 원본 크기만큼 메모리를 쓰지 않는다 */
+    private static BufferedImage readScaled(ImageReader reader, byte[] image, int[] target) throws IOException {
+        if (target[0] == reader.getWidth(0) && target[1] == reader.getHeight(0)) {
+            return reader.read(0);
+        }
+        var shrunk = S2ImageShrinker.read(reader, image, target[0], target[1]);
+        if (shrunk != null) {
+            return shrunk;
+        }
+        // 한 줄씩 받을 수 없는 그림은 1/2, 1/4 … 로 건너뛰어 읽은 뒤 보간으로 마저 줄인다
+        return withReader(image, again -> {
+            int width = again.getWidth(0);
+            int height = again.getHeight(0);
+            // 건너뛰어 읽은 그림은 글자·가는 선이 깨지므로 목표의 2배 이상을 읽되, 너무 크면 메모리를 아낀다
+            int stepX = readStep(width, target[0] * 2L);
+            int stepY = readStep(height, target[1] * 2L);
+            if ((long) (width / stepX) * (height / stepY) > MAX_DETAIL_PIXELS) {
+                stepX = readStep(width, target[0]);
+                stepY = readStep(height, target[1]);
+            }
+            var param = again.getDefaultReadParam();
+            param.setSourceSubsampling(stepX, stepY, 0, 0);
+            return resize(again.read(0, param), target[0], target[1], false);
+        });
+    }
+
+    /** 몇 픽셀마다 하나씩 읽으면 {@code least} 이상 남는지 (1, 2, 4 …) */
+    private static int readStep(int size, long least) {
+        return (int) Math.max(1, Long.highestOneBit(size / least));
     }
 
     /** 제한 안에 들어가는 너비·높이 (키우지 않음) */

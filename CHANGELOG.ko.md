@@ -97,7 +97,8 @@
 - `initializeS2DomEvents`: 같은 `XMLHttpRequest` 를 다시 쓰면 리스너가 쌓이던 문제.
 - `S2Swipe`: 밀려 나가는 중에 `destroy()` 해도 `onSwipe` 를 부르던 문제. `S2Editor`: 없앤 뒤 끝난 사진 올리기·링크 입력이 오류를 내던 문제, 사진을 겹쳐 올리면 올리는 중 표시가 먼저 사라지던 문제.
 - `S2Util.validate`: `title` 이 없는 입력칸의 메시지에 `[null]` 이 나오던 문제. `replaceChildren` 이 글자 노드를 `[object Text]` 로 넣던 문제. `copyText` 는 열린 대화상자 안에서도 예비 방식으로 복사한다.
-- 성능: `S2PdfUtil` 이미지 병합은 한 장씩 읽고 PDF 병합은 파일마다 한 번만 읽는다. `S2ImageUtil` 은 큰 사진을 많이 줄일 때 낮은 해상도로 읽는다. `S2S3FileManagerImpl.writeFile(Path, …)` 은 임시 파일을 거치지 않는다. `S2CollectionUtil.listSort` 는 정렬 값을 한 번만 읽고, `S2MarkupUtil.removeIncompleteTag` 는 한 번만 훑으며, `S2Util.fetch` 는 JSON 을 한 번만 파싱한다.
+- `S2ImageUtil`: 사진을 줄이면 글자의 획과 가는 선이 군데군데 빠지던 문제. `resizeToFit`·`reencodeToFit`·`sanitizeToFit` 의 결과가 1픽셀 작게 나올 수 있던 문제(2048×1366 을 1440 에 맞추면 너비 1439).
+- 성능: `S2PdfUtil` 이미지 병합은 한 장씩 읽고 PDF 병합은 파일마다 한 번만 읽는다. `S2ImageUtil` 은 JPEG·PNG 를 읽으면서 한 줄씩 줄여, 큰 사진도 원본 크기만큼 메모리를 쓰지 않는다. `S2S3FileManagerImpl.writeFile(Path, …)` 은 임시 파일을 거치지 않는다. `S2CollectionUtil.listSort` 는 정렬 값을 한 번만 읽고, `S2MarkupUtil.removeIncompleteTag` 는 한 번만 훑으며, `S2Util.fetch` 는 JSON 을 한 번만 파싱한다.
 - JVM 을 끄지 않고 웹 앱만 재배포하면(톰캣의 WAR) SFTP 전송 감시(`S2TransferWatchdog`)와 업로드 재시도(`S2UploadQueue`)의 스레드가 옛 앱을 메모리에 남기던 문제 — 10초 동안 할 일이 없으면 스스로 끝납니다. SFTP 를 쓰면 앱이 멈출 때 s2-core 의 `S2ThreadUtil.shutdownCommonExecutor()` 도 부르십시오.
 - `S2FileUtil.move(…, overwrite=false)` 가 리눅스에서 기존 파일을 덮어쓰던 문제 — 이제 `FileAlreadyExistsException`.
 - `S2FileUtil.copy`·`move`: 디렉토리를 자기 하위로 복사하면 끝없이 폴더를 만들던 문제(이제 예외), 파일이 같은 이름의 빈 디렉토리를 지우고 대신하던 문제(이제 `FileAlreadyExistsException`).
