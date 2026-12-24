@@ -289,7 +289,8 @@ public class S2ImageUtil {
      * Like {@link #reencodeToFit(byte[], int, int)} — fits the size, turns upright and never keeps metadata — but avoids a
      * second lossy encode: a JPEG or PNG that is already small enough and upright is checked by decoding it fully, then only
      * its metadata is removed without touching the image data (lossless). Use it for uploads that were already shrunk in the
-     * browser ({@code s2.image.js}).
+     * browser ({@code s2.image.js}). When it has to be encoded again, a picture without any transparent pixel becomes JPEG, even if the
+     * file has an alpha channel; otherwise PNG.
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
@@ -300,7 +301,7 @@ public class S2ImageUtil {
      * <li>떼어 내는 것: JPEG 의 EXIF·XMP(APP1)·그 밖의 APPn·주석, PNG 의 글 조각(tEXt·zTXt·iTXt)·eXIf·tIME 등 표시에 필요 없는 조각,
      * 그리고 끝 표시 뒤에 붙은 데이터. 남기는 것: 그림 데이터와 색 정보(JFIF·ICC 프로필, PNG 의 gAMA·cHRM·sRGB·iCCP·tRNS 등).</li>
      * <li>다시 저장해야 할 때(크기를 넘음·회전 정보가 있음·JPEG/PNG 가 아님): 투명한 부분이 없으면 JPEG(품질 {@link #JPEG_QUALITY}),
-     * 있으면 PNG. 움직이는 GIF 는 첫 장면만 남는다.</li>
+     * 있으면 PNG. 투명 채널이 있어도 비치는 픽셀이 없으면 JPEG 로 저장한다. 움직이는 GIF 는 첫 장면만 남는다.</li>
      * </ul>
      *
      * @param image     Image bytes | 이미지 바이트
@@ -430,13 +431,30 @@ public class S2ImageUtil {
                     decoded = readScaled(reader, image, target);
                 }
                 decoded = applyOrientation(decoded, orientation);
-                var jpeg = mode == FitMode.SANITIZE ? !decoded.getColorModel().hasAlpha() : format.equals("jpeg") || format.equals("jpg");
+                var jpeg = mode == FitMode.SANITIZE ? isOpaque(decoded) : format.equals("jpeg") || format.equals("jpg");
                 var encoded = encode(decoded, jpeg ? "jpg" : "png");
                 return new Fitted(losslessFallback != null && losslessFallback.length <= encoded.length ? losslessFallback : encoded, decoded);
             });
         } catch (IOException e) {
             throw new S2RuntimeException("Cannot fit the image size: " + e.getMessage(), e);
         }
+    }
+
+    /** 비치는 픽셀이 하나도 없는지. 투명 채널이 있어도 모두 불투명한 그림이 많다(화면 캡처, 편집기에서 저장한 사진) */
+    private static boolean isOpaque(BufferedImage image) {
+        if (!image.getColorModel().hasAlpha()) {
+            return true;
+        }
+        int width = image.getWidth();
+        var line = new int[width];
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int color : image.getRGB(0, y, width, 1, line, 0, width)) {
+                if (color >>> 24 != 255) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
@@ -620,10 +638,13 @@ public class S2ImageUtil {
         var quarter = orientation >= 5; // 옆으로 누워 저장된 사진은 제한도 바꿔 적용한다
         var image = withReader(bytes, reader -> readScaled(reader, bytes, targetSize(reader.getWidth(0), reader.getHeight(0),
                 quarter ? maxHeight : maxWidth, quarter ? maxWidth : maxHeight, isFixedRate)));
-        if (image.getType() == BufferedImage.TYPE_CUSTOM && image.getColorModel().getColorSpace().getType() == ColorSpace.TYPE_GRAY) {
-            image = S2ImageShrinker.toRgb(image); // 투명도가 있는 회색 그림은 그리거나 JPEG 로 저장할 때 밝아진다
-        }
-        return applyOrientation(image, orientation);
+        return applyOrientation(grayAlphaToRgb(image), orientation);
+    }
+
+    /** 투명도가 있는 회색 그림은 그리거나 JPEG 로 저장할 때 밝아지므로 RGB 로 바꾼다. 그 밖의 그림은 그대로 */
+    private static BufferedImage grayAlphaToRgb(BufferedImage image) {
+        var gray = image.getType() == BufferedImage.TYPE_CUSTOM && image.getColorModel().getColorSpace().getType() == ColorSpace.TYPE_GRAY;
+        return gray ? S2ImageShrinker.toRgb(image) : image;
     }
 
     @FunctionalInterface
@@ -969,7 +990,7 @@ public class S2ImageUtil {
             target = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
             var graphics = target.createGraphics();
             try {
-                graphics.drawImage(image, 0, 0, Color.WHITE, null);
+                graphics.drawImage(grayAlphaToRgb(image), 0, 0, Color.WHITE, null);
             } finally {
                 graphics.dispose();
             }

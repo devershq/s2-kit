@@ -8,7 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.IndexColorModel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -127,6 +132,100 @@ class S2ImageSanitizeTest {
 
         byte[] transparent = S2ImageUtil.sanitizeToFit(write(noise(400, 200, BufferedImage.TYPE_INT_ARGB), "png"), 100, 100);
         assertEquals((byte) 0x89, transparent[0], "PNG");
+    }
+
+    /** 투명 채널은 있지만 모두 불투명한 잡음 그림 (화면 캡처·편집기에서 저장한 사진이 흔히 이렇다) */
+    private static BufferedImage opaqueWithAlpha(int width, int height) {
+        var image = noise(width, height, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, image.getRGB(x, y) | 0xFF000000);
+            }
+        }
+        return image;
+    }
+
+    @Test
+    void 투명_채널이_있어도_모두_불투명하면_JPEG_로_저장한다() throws Exception {
+        byte[] png = write(opaqueWithAlpha(800, 600), "png");
+        assertTrue(ImageIO.read(new ByteArrayInputStream(png)).getColorModel().hasAlpha(), "투명 채널이 있는 PNG");
+
+        assertEquals((byte) 0xFF, S2ImageUtil.sanitizeToFit(png, 100, 100)[0], "줄일 때 JPEG");
+        byte[] heavy = S2ImageUtil.sanitizeToFit(png, 2048, 2048, 100_000);
+        assertEquals((byte) 0xFF, heavy[0], "바이트 기준을 넘을 때 JPEG");
+        assertTrue(heavy.length < png.length);
+        for (byte[] image : S2ImageUtil.sanitizeToFit(png, List.of(700, 300, 100), Long.MAX_VALUE).values()) {
+            assertEquals((byte) 0xFF, image[0], "여러 크기도 모두 JPEG");
+        }
+        // 다시 저장할 필요가 없으면 지금처럼 무손실
+        assertArrayEquals(png, S2ImageUtil.sanitizeToFit(png, 2048, 2048));
+    }
+
+    @Test
+    void 한_픽셀이라도_비치면_PNG_로_저장한다() throws Exception {
+        var image = opaqueWithAlpha(300, 200);
+        image.setRGB(299, 199, 0xFE336699); // 마지막 픽셀만 아주 조금 비침
+        byte[] same = S2ImageUtil.sanitizeToFit(write(image, "png"), 2048, 2048, 1);
+        assertEquals((byte) 0x89, same[0], "PNG");
+        assertEquals(0xFE336699, ImageIO.read(new ByteArrayInputStream(same)).getRGB(299, 199));
+
+        for (int y = 0; y < 40; y++) {
+            for (int x = 0; x < 40; x++) {
+                image.setRGB(x, y, 0);
+            }
+        }
+        assertEquals((byte) 0x89, S2ImageUtil.sanitizeToFit(write(image, "png"), 100, 100)[0], "PNG");
+    }
+
+    @Test
+    void 색상표에_투명색이_있어도_쓰지_않으면_JPEG_로_저장한다() throws Exception {
+        byte[] shade = new byte[256];
+        for (int i = 0; i < 256; i++) {
+            shade[i] = (byte) i;
+        }
+        var palette = new IndexColorModel(8, 256, shade, shade, shade, 0); // 0번 색이 투명
+        var image = new BufferedImage(400, 300, BufferedImage.TYPE_BYTE_INDEXED, palette);
+        var random = new Random(7);
+        for (int y = 0; y < 300; y++) {
+            for (int x = 0; x < 400; x++) {
+                image.getRaster().setSample(x, y, 0, 1 + random.nextInt(255));
+            }
+        }
+        assertTrue(ImageIO.read(new ByteArrayInputStream(write(image, "png"))).getColorModel().hasAlpha(), "투명색이 있는 PNG");
+        assertEquals((byte) 0xFF, S2ImageUtil.sanitizeToFit(write(image, "png"), 2048, 2048, 1)[0], "JPEG");
+
+        image.getRaster().setSample(399, 299, 0, 0);
+        assertEquals((byte) 0x89, S2ImageUtil.sanitizeToFit(write(image, "png"), 2048, 2048, 1)[0], "투명색을 쓰면 PNG");
+    }
+
+    // Java 는 투명도가 있는 회색 그림을 그릴 때 밝게 바꾼다(128 → 188)
+    @Test
+    void 투명_채널이_있는_회색_사진도_밝기를_지켜_JPEG_로_저장한다() throws Exception {
+        for (int type : new int[] { DataBuffer.TYPE_BYTE, DataBuffer.TYPE_USHORT }) {
+            int full = type == DataBuffer.TYPE_BYTE ? 255 : 65_535;
+            var model = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_GRAY), true, false, Transparency.TRANSLUCENT, type);
+            var image = new BufferedImage(model, model.createCompatibleWritableRaster(600, 400), false, null);
+            var random = new Random(7);
+            for (int y = 0; y < 400; y++) {
+                for (int x = 0; x < 600; x++) {
+                    int gray = 108 + random.nextInt(41); // 평균 128
+                    image.getRaster().setPixel(x, y, new int[] { gray * (full / 255), full });
+                }
+            }
+            byte[] png = write(image, "png");
+            for (int side : new int[] { 2048, 300 }) { // 크기 그대로 다시 저장, 줄여서 저장
+                byte[] jpeg = S2ImageUtil.sanitizeToFit(png, side, side, 1);
+                assertEquals((byte) 0xFF, jpeg[0], "JPEG");
+                var read = ImageIO.read(new ByteArrayInputStream(jpeg));
+                long sum = 0;
+                for (int y = 0; y < read.getHeight(); y++) {
+                    for (int x = 0; x < read.getWidth(); x++) {
+                        sum += read.getRaster().getSample(x, y, 0);
+                    }
+                }
+                assertEquals(128, (double) sum / (read.getWidth() * read.getHeight()), 1.5, "회색 밝기");
+            }
+        }
     }
 
     @Test

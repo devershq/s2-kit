@@ -99,6 +99,7 @@
 - `S2Swipe`: 밀려 나가는 중에 `destroy()` 해도 `onSwipe` 를 부르던 문제. `S2Editor`: 없앤 뒤 끝난 사진 올리기·링크 입력이 오류를 내던 문제, 사진을 겹쳐 올리면 올리는 중 표시가 먼저 사라지던 문제.
 - `S2Util.validate`: `title` 이 없는 입력칸의 메시지에 `[null]` 이 나오던 문제. `replaceChildren` 이 글자 노드를 `[object Text]` 로 넣던 문제. `copyText` 는 열린 대화상자 안에서도 예비 방식으로 복사한다.
 - `S2ImageUtil`(`scaleToFit` 포함)과 `S2PdfUtil.shrinkPdfImages`: 사진을 줄이면 글자의 획과 가는 선이 군데군데 빠지던 문제. `resizeToFit`·`reencodeToFit`·`sanitizeToFit` 의 결과가 1픽셀 작게 나올 수 있던 문제(2048×1366 을 1440 에 맞추면 너비 1439).
+- `S2ImageUtil.sanitizeToFit`: 투명 채널만 있고 비치는 픽셀은 없는 그림을 JPEG 가 아니라 PNG 로 저장해 파일이 훨씬 크던 문제(3000×2000 사진을 2048 에 맞추면 4.1MB → 214KB).
 - 회색 그림이 밝아지던 문제(값 128 이 188 로) — `S2PdfUtil` 로 PDF 에 넣거나, `S2ImageUtil` 로 투명도가 있는 회색 PNG 를 줄이거나 JPEG 로 바꿀 때. 두 색만 쓴 그림(빨간 도장 등)이 PDF 에서 흑백이 되던 문제.
 - `S2PdfUtil.shrinkPdfImages`: 색 프로필이 든 JPEG 의 색이 달라지던 문제. 회색뿐인 그림은 회색으로 저장해 더 작아진다.
 - 성능: `S2PdfUtil` 이미지 병합은 한 장씩 읽고 PDF 병합은 파일마다 한 번만 읽는다. `S2ImageUtil` 은 JPEG·PNG 를 읽으면서 한 줄씩 줄여, 큰 사진도 원본 크기만큼 메모리를 쓰지 않는다(`S2PdfUtil.shrinkPdfImages` 도 같음). `S2S3FileManagerImpl.writeFile(Path, …)` 은 임시 파일을 거치지 않는다. `S2CollectionUtil.listSort` 는 정렬 값을 한 번만 읽고, `S2MarkupUtil.removeIncompleteTag` 는 한 번만 훑으며, `S2Util.fetch` 는 JSON 을 한 번만 파싱한다.
