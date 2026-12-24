@@ -418,7 +418,7 @@ public class S2ImageUtil {
                         // 그림 데이터가 끝까지 풀리는지 확인한 뒤 메타데이터만 뗀다 — 다시 압축하지 않는다
                         var full = reader.read(0);
                         var stripped = format.equals("png") ? stripPngMetadata(image) : stripJpegMetadata(image);
-                        if (stripped != null && stripped.length <= losslessMaxBytes) {
+                        if (stripped != null && (stripped.length <= losslessMaxBytes || format.equals("jpeg") && isCompactJpeg(image, 1))) {
                             return new Fitted(stripped, full);
                         }
                         losslessFallback = stripped;
@@ -846,6 +846,66 @@ public class S2ImageUtil {
             }
         }
         return null;
+    }
+
+    /** 품질 {@link #JPEG_QUALITY}로 저장한 JPEG 의 밝기 양자화 값 가운데 낮은 주파수 28칸의 합 */
+    private static final int OWN_QUANTIZATION = 136;
+
+    /**
+     * JPEG 을 줄여 품질 {@link #JPEG_QUALITY}로 다시 저장해도 작아지지 않을지, 풀지 않고 머리글만 보고 판단한다. 원본이 이미 거칠게(낮은 품질로)
+     * 저장돼 있으면 조금 줄여서는 오히려 커진다. 거친 정도는 파일 크기를 좌우하는 낮은 주파수의 양자화 값으로 안다. 기준(1.25배·세제곱·1.5배)은
+     * 문서·화면·사진을 여러 품질과 비율로 저장해 보고 정했다.
+     *
+     * @param jpeg  JPEG 바이트
+     * @param ratio 원본 길이 ÷ 줄인 길이 (1 이면 크기 그대로)
+     * @return 작아지지 않거나 거의 그대로일 것이면 true, 작아질 것이거나 알 수 없으면 false
+     */
+    static boolean isCompactJpeg(byte[] jpeg, double ratio) {
+        var found = new int[3]; // 양자화 값의 합, 성분 수, 밝기 성분의 표본 비율
+        eachJpegSegment(jpeg, (marker, start, end) -> {
+            if (marker == 0xDB) { // 양자화 표(여러 개일 수 있음)
+                int size;
+                for (int table = start; table < end; table += 1 + 64 * size) {
+                    size = (jpeg[table] & 0xF0) == 0 ? 1 : 2;
+                    if ((jpeg[table] & 0x0F) == 0 && table + 64 * size < end) { // 0번이 밝기
+                        found[0] = 0;
+                        for (int i = table + 1; i <= table + 28 * size; i++) {
+                            found[0] += (jpeg[i] & 0xFF) << (size == 2 && (i - table) % 2 == 1 ? 8 : 0);
+                        }
+                    }
+                }
+            } else if (marker >= 0xC0 && marker <= 0xC2 && start + 8 <= end) {
+                found[1] = jpeg[start + 5];
+                found[2] = jpeg[start + 7];
+            }
+        });
+        // 색을 줄이지 않고 저장한 사진은 다시 저장할 때 색 정보가 줄어 그만큼 더 작아진다
+        var needed = OWN_QUANTIZATION * 1.25 * ratio * ratio * ratio * (found[1] == 3 && found[2] != 0x22 ? 1.5 : 1);
+        return (found[1] == 1 || found[1] == 3) && found[0] >= needed;
+    }
+
+    /** JPEG 조각의 종류와 내용의 범위 */
+    @FunctionalInterface
+    interface JpegSegment {
+        void visit(int marker, int start, int end);
+    }
+
+    /** 그림 데이터 앞에 있는 JPEG 조각을 차례로 넘긴다. 구조가 예상과 다르면 거기서 그친다 */
+    static void eachJpegSegment(byte[] jpeg, JpegSegment segment) {
+        int at = 2;
+        while (at + 4 < jpeg.length && (jpeg[at] & 0xFF) == 0xFF && (jpeg[at + 1] & 0xFF) != 0xDA) {
+            int marker = jpeg[at + 1] & 0xFF;
+            if (marker == 0xFF) {
+                at++; // 채움 바이트
+                continue;
+            }
+            int end = at + 2 + ((jpeg[at + 2] & 0xFF) << 8 | jpeg[at + 3] & 0xFF);
+            if (end <= at + 4 || end > jpeg.length) {
+                return;
+            }
+            segment.visit(marker, at + 4, end);
+            at = end;
+        }
     }
 
     /**

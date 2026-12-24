@@ -102,6 +102,8 @@
 - 회색 그림이 밝아지던 문제(값 128 이 188 로) — `S2PdfUtil` 로 PDF 에 넣거나, `S2ImageUtil` 로 투명도가 있는 회색 PNG 를 줄이거나 JPEG 로 바꿀 때. 두 색만 쓴 그림(빨간 도장 등)이 PDF 에서 흑백이 되던 문제.
 - `S2PdfUtil.shrinkPdfImages`: 색 프로필이 든 JPEG 의 색이 달라지던 문제. 회색뿐인 그림은 회색으로 저장해 더 작아진다.
 - 성능: `S2PdfUtil` 이미지 병합은 한 장씩 읽고 PDF 병합은 파일마다 한 번만 읽는다. `S2ImageUtil` 은 JPEG·PNG 를 읽으면서 한 줄씩 줄여, 큰 사진도 원본 크기만큼 메모리를 쓰지 않는다(`S2PdfUtil.shrinkPdfImages` 도 같음). `S2S3FileManagerImpl.writeFile(Path, …)` 은 임시 파일을 거치지 않는다. `S2CollectionUtil.listSort` 는 정렬 값을 한 번만 읽고, `S2MarkupUtil.removeIncompleteTag` 는 한 번만 훑으며, `S2Util.fetch` 는 JSON 을 한 번만 파싱한다.
+- 성능: `S2PdfUtil.shrinkPdfImages` 는 줄여도 작아지지 않을 그림(글자·표·화면 캡처 같은 무손실 그림, 낮은 품질로 저장된 JPEG)을 대부분 변환하지 않고 알아내 그대로 둔다 —
+  JPEG 은 머리글만 보고, 무손실 그림은 1/10 쯤만 줄여 본다. `renderImageToPdfFile(…, dpi)` 는 줄이면 오히려 커질 JPEG 를 그대로 넣는다.
 - JVM 을 끄지 않고 웹 앱만 재배포하면(톰캣의 WAR) SFTP 전송 감시(`S2TransferWatchdog`)와 업로드 재시도(`S2UploadQueue`)의 스레드가 옛 앱을 메모리에 남기던 문제 — 10초 동안 할 일이 없으면 스스로 끝납니다. SFTP 를 쓰면 앱이 멈출 때 s2-core 의 `S2ThreadUtil.shutdownCommonExecutor()` 도 부르십시오.
 - `S2FileUtil.move(…, overwrite=false)` 가 리눅스에서 기존 파일을 덮어쓰던 문제 — 이제 `FileAlreadyExistsException`.
 - `S2FileUtil.copy`·`move`: 디렉토리를 자기 하위로 복사하면 끝없이 폴더를 만들던 문제(이제 예외), 파일이 같은 이름의 빈 디렉토리를 지우고 대신하던 문제(이제 `FileAlreadyExistsException`).

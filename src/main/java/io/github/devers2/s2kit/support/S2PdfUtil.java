@@ -323,7 +323,28 @@ public class S2PdfUtil {
     }
 
     /**
+     * Draws one page of a PDF as an image file.
+     * <p>
+     * <b>Caution — memory and simultaneous calls.</b> An A4 page at 300 dpi needs about 40 MB of heap, and about 150 MB when the page is
+     * a color scan (pictures are decoded at their stored size, so a lower {@code dpi} saves little there); a larger page needs more in
+     * proportion to its area. Nothing here limits how many pages are drawn at once, and when memory runs out an {@link OutOfMemoryError}
+     * is thrown, which can also break other requests. Where many users can start this, limit it on the calling side:
+     *
+     * <pre>{@code
+     * // One pool for the whole application: two pages at a time, the rest wait
+     * static final ExecutorService PDF_PAGES = S2ThreadUtil.newExecutor(2);
+     *
+     * PDF_PAGES.submit(() -> S2PdfUtil.pdfToImage(pdf, 1, image, 150, "png")).get();
+     * }</pre>
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
      * PDF 를 이미지로 변환한다.
+     * <p>
+     * <b>주의 — 메모리와 동시 호출.</b> A4 한 쪽을 300dpi 로 그리는 데 힙이 40MB 쯤, 쪽이 컬러 스캔이면 150MB 쯤 든다(그림은 저장된 크기로 풀리므로 이때는
+     * {@code dpi} 를 낮춰도 별로 줄지 않음). 더 큰 쪽은 넓이만큼 더 든다. 동시에 그리는 수를 여기서 제한하지 않으며, 메모리가 모자라면
+     * {@link OutOfMemoryError}가 나가 다른 요청까지 실패할 수 있다. 여러 사용자가 부를 수 있는 곳이면 부르는 쪽에서 위 예제처럼 동시 수를 제한한다.
      *
      * @param pdfFile     PDF 파일
      * @param pageNo      변환할 페이지 번호
@@ -339,6 +360,9 @@ public class S2PdfUtil {
 
     /**
      * PDF 를 이미지로 변환한다.
+     * <p>
+     * For memory use and simultaneous calls, see {@link #pdfToImage(Path, int, Path, Integer, String)} | 메모리와 동시 호출의 주의점은
+     * {@link #pdfToImage(Path, int, Path, Integer, String)} 참고
      *
      * @param pdfData           PDF InputStream
      * @param pageNo            변환할 페이지 번호
@@ -356,6 +380,9 @@ public class S2PdfUtil {
 
     /**
      * PDF 를 이미지로 변환한다.
+     * <p>
+     * For memory use and simultaneous calls, see {@link #pdfToImage(Path, int, Path, Integer, String)} | 메모리와 동시 호출의 주의점은
+     * {@link #pdfToImage(Path, int, Path, Integer, String)} 참고
      *
      * @param pdfData     PDF byte[]
      * @param pageNo      변환할 페이지 번호
@@ -371,6 +398,9 @@ public class S2PdfUtil {
 
     /**
      * PDF 를 이미지로 변환한다.
+     * <p>
+     * For memory use and simultaneous calls, see {@link #pdfToImage(Path, int, Path, Integer, String)} | 메모리와 동시 호출의 주의점은
+     * {@link #pdfToImage(Path, int, Path, Integer, String)} 참고
      *
      * @param pdfFile             PDF 파일
      * @param pageNo              변환할 페이지 번호
@@ -387,6 +417,9 @@ public class S2PdfUtil {
 
     /**
      * PDF 를 이미지로 변환한다.
+     * <p>
+     * For memory use and simultaneous calls, see {@link #pdfToImage(Path, int, Path, Integer, String)} | 메모리와 동시 호출의 주의점은
+     * {@link #pdfToImage(Path, int, Path, Integer, String)} 참고
      *
      * @param pdfData             PDF InputStream
      * @param pageNo              변환할 페이지 번호
@@ -404,6 +437,9 @@ public class S2PdfUtil {
 
     /**
      * PDF 를 이미지로 변환한다.
+     * <p>
+     * For memory use and simultaneous calls, see {@link #pdfToImage(Path, int, Path, Integer, String)} | 메모리와 동시 호출의 주의점은
+     * {@link #pdfToImage(Path, int, Path, Integer, String)} 참고
      *
      * @param pdfData             PDF byte[]
      * @param pageNo              변환할 페이지 번호
@@ -807,12 +843,14 @@ public class S2PdfUtil {
     /**
      * Places an image on an A4 page (landscape for wide images, 20pt margin, centered), upright per its EXIF
      * orientation. A JPEG kept at its size is embedded as is (no re-encoding; turned by the page transform); with
-     * {@code dpi} > 0 an image clearly larger than the page needs is shrunk first.
+     * {@code dpi} > 0 an image clearly larger than the page needs is shrunk first, except a JPEG already compressed so much that
+     * shrinking would not make it smaller.
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 이미지를 A4 한 쪽에 넣는다(가로가 길면 가로 방향, 20pt 여백, 가운데). EXIF 방향대로 바로 세운다. 크기를 유지하는 JPEG 는 다시 압축하지 않고 그대로
-     * 넣고 쪽 변환으로 돌린다. {@code dpi} 가 0 보다 크면 쪽에 필요한 것보다 확실히 큰 이미지는 먼저 줄인다. 해상도가 {@link S2ImageUtil#MAX_PIXELS}를
+     * 넣고 쪽 변환으로 돌린다. {@code dpi} 가 0 보다 크면 쪽에 필요한 것보다 확실히 큰 이미지는 먼저 줄인다(이미 세게 압축돼 줄여도 작아지지 않을 JPEG 는
+     * 그대로 넣음). 해상도가 {@link S2ImageUtil#MAX_PIXELS}를
      * 넘으면 디코딩 전에 거부한다.
      *
      * @param bimg          디코딩된 이미지 (rawBytes 와 둘 중 하나)
@@ -831,6 +869,15 @@ public class S2PdfUtil {
      * Shrinks images inside a PDF that are clearly larger than their page needs at {@code dpi} (an image never needs
      * more than its whole page). Returns false, writing nothing, when no image changed | PDF 안의 이미지 중 쪽에 dpi 로 필요한 것보다 확실히
      * 큰 것을 줄인다 (이미지는 쪽 전체보다 클 필요가 없음). 바뀐 것이 없으면 아무것도 쓰지 않고 false
+     * <p>
+     * <b>Caution.</b> Sharp lossless pictures such as text, tables and screenshots often take <i>more</i> bytes when reduced a little,
+     * because smoothing the edges adds colors, and so do JPEGs already saved at low quality. A picture that would not get smaller is left
+     * as it is. Most of these are recognized without converting them: a JPEG from its header, a lossless picture by unpacking it and trying
+     * about a tenth of it. That still takes time, so remember a {@code false} result rather than calling again for the same PDF.
+     * <p>
+     * <b>주의.</b> 글자·표·화면 캡처처럼 또렷한 무손실 그림은 조금 줄이면 경계가 부드러워지며 색이 늘어 용량이 오히려 <i>커지기</i> 쉽고, 이미 낮은 품질로
+     * 저장된 JPEG 도 그렇다. 작아지지 않을 그림은 그대로 둔다. 대부분 변환하지 않고 알아낸다 — JPEG 은 머리글만 보고, 무손실 그림은 압축을 풀어 1/10
+     * 쯤만 줄여 본다. 그래도 시간이 들므로, {@code false} 였던 PDF 는 기억해 두고 다시 부르지 않는 것이 좋다.
      *
      * @param source 원본 PDF
      * @param target 줄인 PDF 를 저장할 경로 (바뀐 것이 없으면 쓰지 않음)

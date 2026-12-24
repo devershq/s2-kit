@@ -29,13 +29,16 @@ import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.List;
 
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
@@ -57,6 +60,8 @@ final class S2PdfImages {
     /** 이보다 넓다고 적힌 그림은 정상이 아니다(한 줄을 담는 버퍼가 너무 커지지 않게) */
     private static final int MAX_WIDTH = 100_000;
     private static final List<String> UNTIL_JPEG = List.of(COSName.DCT_DECODE.getName());
+    /** 다 줄이기 전에 먼저 줄여 볼 곳의 수 */
+    private static final int SAMPLES = 8;
 
     private S2PdfImages() {
     }
@@ -120,11 +125,14 @@ final class S2PdfImages {
     /**
      * PDF 안의 그림을 목표 크기로 줄여 읽는다. 픽셀을 건너뛰면 스캔한 글자의 획이 빠지고, 다 풀어 놓으면 메모리를 많이 쓰므로 한 줄씩
      * 줄인다. 색은 줄인 뒤에 바꾼다(CMYK 등은 색을 바꾸는 데 시간이 많이 걸림).
+     * <p>
+     * 줄여도 저장 크기가 작아지지 않을 그림은 되도록 미리 알아내 줄이지 않는다. JPEG 은 머리글만 보고, 글자·표처럼 아주 잘 압축된 무손실 그림은
+     * 몇 군데만 줄여 보고 안다. 어림이므로 놓칠 수 있어, 부르는 쪽도 저장한 크기를 견줘야 한다.
      *
      * @param image  PDF 안의 그림
      * @param width  목표 너비 (원본 이하)
      * @param height 목표 높이 (원본 이하)
-     * @return 줄인 그림
+     * @return 줄인 그림. 줄여도 작아지지 않을 것이면 {@code null}
      * @throws IOException 그림이 깨졌거나 PDF 에 적힌 크기와 다를 때
      */
     static BufferedImage readShrunk(PDImageXObject image, int width, int height) throws IOException {
@@ -141,7 +149,14 @@ final class S2PdfImages {
                 && (inverted || Arrays.equals(decode, normal))) {
             var jpeg = image.getStream().getFilters().contains(COSName.DCT_DECODE);
             if (jpeg && bands != 4 && !(colors instanceof PDIndexed)) {
-                var shrunk = readShrunkJpeg(image, width, height);
+                byte[] bytes;
+                try (var input = image.createInputStream(UNTIL_JPEG)) {
+                    bytes = input.readAllBytes();
+                }
+                if (S2ImageUtil.isCompactJpeg(bytes, (double) sourceWidth / width)) {
+                    return null;
+                }
+                var shrunk = readShrunkJpeg(image, bytes, width, height);
                 if (shrunk != null) {
                     return convertColors(shrunk, colors, inverted);
                 }
@@ -169,11 +184,7 @@ final class S2PdfImages {
         return true;
     }
 
-    private static BufferedImage readShrunkJpeg(PDImageXObject image, int width, int height) throws IOException {
-        byte[] jpeg;
-        try (var input = image.createInputStream(UNTIL_JPEG)) {
-            jpeg = input.readAllBytes();
-        }
+    private static BufferedImage readShrunkJpeg(PDImageXObject image, byte[] jpeg, int width, int height) throws IOException {
         dropColorProfile(jpeg);
         return S2PdfEngine.withImageReader(jpeg, reader -> {
             if (reader.getWidth(0) != image.getWidth() || reader.getHeight(0) != image.getHeight()) {
@@ -186,51 +197,170 @@ final class S2PdfImages {
 
     /** JPEG 안의 색 프로필을 못 알아보게 한다. PDF 에서는 PDF 에 적힌 색 공간만 따르므로, 두면 색을 한 번 더 바꾼다 */
     private static void dropColorProfile(byte[] jpeg) {
-        int at = 2;
-        while (at + 4 < jpeg.length && (jpeg[at] & 0xFF) == 0xFF && (jpeg[at + 1] & 0xFF) != 0xDA) {
-            int marker = jpeg[at + 1] & 0xFF;
-            if (marker == 0xFF) {
-                at++; // 채움 바이트
-                continue;
-            }
+        S2ImageUtil.eachJpegSegment(jpeg, (marker, start, end) -> {
             if (marker == 0xE2) {
-                jpeg[at + 4] = 0; // "ICC_PROFILE" 의 첫 글자
+                jpeg[start] = 0; // "ICC_PROFILE" 의 첫 글자
             }
-            at += 2 + ((jpeg[at + 2] & 0xFF) << 8 | jpeg[at + 3] & 0xFF);
-        }
+        });
     }
 
     private static BufferedImage readShrunkLines(PDImageXObject image, int width, int height, boolean inverted) throws IOException {
         int sourceWidth = image.getWidth();
         int sourceHeight = image.getHeight();
-        var colors = image.getColorSpace();
+        // 줄인 그림의 픽셀당 6비트도 안 될 만큼 잘 압축된 그림만 커질 수 있다(재 본 것은 4.3비트까지였다). 스캔·사진은 늘 작아진다
+        if (image.getStream().getFilters().equals(List.of(COSName.FLATE_DECODE))
+                && image.getCOSObject().getLength() * 8L < 6L * width * height && height >= SAMPLES * 16
+                && sourceWidth >= 64 && (long) sourceWidth * sourceHeight <= S2ImageUtil.MAX_PIXELS) {
+            var source = Unpacked.of(image.getCOSObject(), sourceWidth * image.getColorSpace().getNumberOfComponents(), sourceHeight);
+            return growsWhenShrunk(image, source, width, height, inverted) ? null
+                    : shrinkLines(image, source.from(0), sourceHeight, width, height, inverted);
+        }
         try (var input = image.createInputStream()) {
-            if (!(colors instanceof PDIndexed)) {
-                return convertColors(S2ImageShrinker.shrinkSamples(samples -> fill(samples, input), colors.getNumberOfComponents(), sourceWidth,
-                        sourceHeight, width, height), colors, inverted);
+            return shrinkLines(image, line -> fill(line, input), sourceHeight, width, height, inverted);
+        }
+    }
+
+    /**
+     * 고르게 뽑은 몇 군데(합쳐서 전체의 1/10)만 줄여 저장해 보고, 원본의 같은 곳보다 커지는지 본다. 글자처럼 경계가 또렷한 그림은 줄이면 경계마다
+     * 중간색이 생겨, 픽셀이 줄어도 저장 크기는 커지기 쉽다.
+     */
+    private static boolean growsWhenShrunk(PDImageXObject image, Unpacked source, int width, int height, boolean inverted) throws IOException {
+        int sourceHeight = image.getHeight();
+        int rows = Math.max(8, height / (SAMPLES * 10));
+        int lines = Math.max(1, (int) Math.round((double) rows * sourceHeight / height));
+        var samples = new S2ImageShrinker.Lines[SAMPLES];
+        long before = 0;
+        for (int i = 0; i < SAMPLES; i++) {
+            // 같은 간격으로 뽑으면 줄 간격이 일정한 표에서 글자 줄만, 또는 빈 줄만 걸릴 수 있어 조금씩 어긋나게 한다
+            var room = (double) sourceHeight / SAMPLES - lines;
+            int start = (int) (i * (double) sourceHeight / SAMPLES + i * 0.618 % 1 * room);
+            samples[i] = source.from(start);
+            before += source.packedBytes(start, start + lines);
+        }
+        var next = new int[1];
+        var small = shrinkLines(image, line -> samples[next[0]++ / lines].next(line), SAMPLES * lines, width, SAMPLES * rows, inverted);
+        try (var scratch = new PDDocument()) {
+            // 조각은 전체보다 덜 압축돼 조금 크게 나온다. 그만큼 여유를 둔다
+            return lossless(scratch, small).getCOSObject().getLength() > before * 1.15;
+        }
+    }
+
+    /** {@code lineCount} 줄을 받아 줄이고 RGB 나 회색으로 바꾼다 */
+    private static BufferedImage shrinkLines(PDImageXObject image, S2ImageShrinker.Lines lines, int lineCount, int width, int height,
+            boolean inverted) throws IOException {
+        int sourceWidth = image.getWidth();
+        var colors = image.getColorSpace();
+        if (!(colors instanceof PDIndexed)) {
+            return convertColors(S2ImageShrinker.shrinkSamples(lines, colors.getNumberOfComponents(), sourceWidth, lineCount, width, height),
+                    colors, inverted);
+        }
+        // 색 번호는 섞을 수 없으므로 색으로 바꿔 줄인다
+        var palette = new byte[256][3];
+        for (int i = 0; i < 256; i++) {
+            var color = colors.toRGB(new float[] { i });
+            for (int band = 0; band < 3; band++) {
+                palette[i][band] = (byte) Math.round(color[band] * 255);
             }
-            // 색 번호는 섞을 수 없으므로 색으로 바꿔 줄인다
-            var palette = new byte[256][3];
-            for (int i = 0; i < 256; i++) {
-                var color = colors.toRGB(new float[] { i });
-                for (int band = 0; band < 3; band++) {
-                    palette[i][band] = (byte) Math.round(color[band] * 255);
+        }
+        var numbers = new byte[sourceWidth];
+        return S2ImageShrinker.shrinkSamples(samples -> {
+            lines.next(numbers);
+            for (int x = 0; x < sourceWidth; x++) {
+                System.arraycopy(palette[numbers[x] & 0xFF], 0, samples, x * 3, 3);
+            }
+        }, 3, sourceWidth, lineCount, width, height);
+    }
+
+    /** Flate 압축을 푼 그림. 줄마다 압축된 데이터를 어디까지 읽었는지 적어 두어, 원본의 어느 부분이 몇 바이트인지 알 수 있다 */
+    private static final class Unpacked extends OutputStream {
+
+        private final int lineLength;
+        private final byte[][] lines;
+        /** ends[y] = y 줄을 다 풀었을 때까지 읽은 압축된 바이트 수 */
+        private final long[] ends;
+        private long read;
+        private int line;
+        private int filled;
+
+        private Unpacked(int lineLength, int lineCount) {
+            this.lineLength = lineLength;
+            lines = new byte[lineCount][];
+            ends = new long[lineCount];
+        }
+
+        static Unpacked of(COSStream stream, int lineLength, int lineCount) throws IOException {
+            var result = new Unpacked(lineLength, lineCount);
+            try (var packed = result.counting(stream.createRawInputStream())) {
+                FilterFactory.INSTANCE.getFilter(COSName.FLATE_DECODE).decode(packed, result, stream, 0);
+            }
+            if (result.line < lineCount) {
+                throw endsEarly();
+            }
+            return result;
+        }
+
+        /** 읽은 바이트 수를 {@code read} 에 센다 */
+        private InputStream counting(InputStream packed) {
+            return new FilterInputStream(packed) {
+                @Override
+                public int read() throws IOException {
+                    int value = super.read();
+                    read += value < 0 ? 0 : 1;
+                    return value;
+                }
+
+                @Override
+                public int read(byte[] bytes, int offset, int length) throws IOException {
+                    int count = super.read(bytes, offset, Math.min(length, 512)); // 조금씩 읽어야 줄마다 센 값이 정확하다
+                    read += Math.max(0, count);
+                    return count;
+                }
+            };
+        }
+
+        @Override
+        public void write(int value) {
+            write(new byte[] { (byte) value }, 0, 1);
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) {
+            int from = offset;
+            while (from < offset + length && line < lines.length) {
+                if (filled == 0) {
+                    lines[line] = new byte[lineLength];
+                }
+                int count = Math.min(offset + length - from, lineLength - filled);
+                System.arraycopy(bytes, from, lines[line], filled, count);
+                from += count;
+                filled += count;
+                if (filled == lineLength) {
+                    ends[line++] = read;
+                    filled = 0;
                 }
             }
-            var numbers = new byte[sourceWidth];
-            return S2ImageShrinker.shrinkSamples(samples -> {
-                fill(numbers, input);
-                for (int x = 0; x < sourceWidth; x++) {
-                    System.arraycopy(palette[numbers[x] & 0xFF], 0, samples, x * 3, 3);
-                }
-            }, 3, sourceWidth, sourceHeight, width, height);
+        }
+
+        /** {@code start} 줄부터 차례로 */
+        S2ImageShrinker.Lines from(int start) {
+            var next = new int[] { start };
+            return samples -> System.arraycopy(lines[next[0]++], 0, samples, 0, lineLength);
+        }
+
+        /** {@code start} 줄부터 {@code end} 줄 앞까지가 압축된 데이터에서 차지하는 바이트 수 */
+        long packedBytes(int start, int end) {
+            return ends[end - 1] - (start == 0 ? 0 : ends[start - 1]);
         }
     }
 
     private static void fill(byte[] line, InputStream input) throws IOException {
         if (input.readNBytes(line, 0, line.length) < line.length) {
-            throw new EOFException("The image data ends early");
+            throw endsEarly();
         }
+    }
+
+    private static EOFException endsEarly() {
+        return new EOFException("The image data ends early");
     }
 
     /** 샘플 값을 PDF 에 적힌 색 공간(ICC·CMYK 등)으로 해석해 RGB 로 바꾼다 */

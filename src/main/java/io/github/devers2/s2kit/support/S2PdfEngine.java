@@ -1957,12 +1957,14 @@ final class S2PdfEngine {
     /**
      * Places an image on an A4 page (landscape for wide images, 20pt margin, centered), upright per its EXIF
      * orientation. A JPEG kept at its size is embedded as is (no re-encoding; turned by the page transform); with
-     * {@code dpi} > 0 an image clearly larger than the page needs is shrunk first.
+     * {@code dpi} > 0 an image clearly larger than the page needs is shrunk first, except a JPEG already compressed so much that
+     * shrinking would not make it smaller.
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
      * 이미지를 A4 한 쪽에 넣는다(가로가 길면 가로 방향, 20pt 여백, 가운데). EXIF 방향대로 바로 세운다. 크기를 유지하는 JPEG 는 다시 압축하지 않고 그대로
-     * 넣고 쪽 변환으로 돌린다. {@code dpi} 가 0 보다 크면 쪽에 필요한 것보다 확실히 큰 이미지는 먼저 줄인다. 해상도가 {@link S2ImageUtil#MAX_PIXELS}를
+     * 넣고 쪽 변환으로 돌린다. {@code dpi} 가 0 보다 크면 쪽에 필요한 것보다 확실히 큰 이미지는 먼저 줄인다(이미 세게 압축돼 줄여도 작아지지 않을 JPEG 는
+     * 그대로 넣음). 해상도가 {@link S2ImageUtil#MAX_PIXELS}를
      * 넘으면 디코딩 전에 거부한다.
      *
      * @param bimg          디코딩된 이미지 (rawBytes 와 둘 중 하나)
@@ -1999,7 +2001,10 @@ final class S2PdfEngine {
                     int shownWidth = quarter ? size[1] : size[0];
                     int shownHeight = quarter ? size[0] : size[1];
                     var limit = pixelLimit(shownWidth, shownHeight, dpi);
-                    if (needsShrinking(shownWidth, shownHeight, limit)) {
+                    // 줄이면 오히려 커질 만큼 이미 작게 저장된 JPEG 는 그대로 넣는다
+                    var compact = isJpeg(bytes) && S2ImageUtil.isCompactJpeg(bytes,
+                            Math.max((double) shownWidth / limit[0], (double) shownHeight / limit[1]));
+                    if (needsShrinking(shownWidth, shownHeight, limit) && !compact) {
                         // Returned upright, so no orientation is left to apply | 바로 세워서 돌려주므로 더 돌릴 것이 없음
                         bytes = S2ImageUtil.resizeToFit(bytes, limit[0], limit[1]);
                         orientation = 1;
@@ -2143,6 +2148,9 @@ final class S2PdfEngine {
                 return null;
             }
             var decoded = S2PdfImages.readShrunk(image, (int) Math.max(1, Math.round(width * scale)), (int) Math.max(1, Math.round(height * scale)));
+            if (decoded == null) {
+                return null; // 줄여도 작아지지 않을 그림
+            }
             var shrunk = filters.contains(COSName.DCT_DECODE)
                     ? JPEGFactory.createFromImage(doc, S2PdfImages.grayIfPossible(decoded), S2ImageUtil.JPEG_QUALITY)
                     : S2PdfImages.lossless(doc, decoded);

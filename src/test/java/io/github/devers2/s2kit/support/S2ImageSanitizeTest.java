@@ -158,6 +158,32 @@ class S2ImageSanitizeTest {
     }
 
     @Test
+    void 낮은_품질로_저장된_JPEG_은_머리글만_보고_다시_저장하지_않는다() throws Exception {
+        byte[] own = S2ImageUtil.reencodeToFit(write(noise(320, 240, BufferedImage.TYPE_INT_RGB), "jpg"), 320, 240);
+        // 우리가 저장한 JPEG 의 값이 상수와 같아야 1.25 × 비율³ = 1 이 되는 비율(0.9283)에서 판단이 갈린다
+        assertTrue(S2ImageUtil.isCompactJpeg(own, 0.928));
+        assertFalse(S2ImageUtil.isCompactJpeg(own, 0.930));
+
+        byte[] low = write(noise(320, 240, BufferedImage.TYPE_INT_RGB), "jpg"); // ImageIO 기본 품질 0.75
+        byte[] gray = write(noise(320, 240, BufferedImage.TYPE_BYTE_GRAY), "jpg");
+        assertTrue(S2ImageUtil.isCompactJpeg(low, 1.2));
+        assertTrue(S2ImageUtil.isCompactJpeg(gray, 1.2));
+        assertFalse(S2ImageUtil.isCompactJpeg(low, 1.5));
+        assertArrayEquals(low, S2ImageUtil.sanitizeToFit(insertJpegSegment(low, 0xFE, "GPS-LOCATION"), 2048, 2048, 1));
+
+        int frame = 2;
+        while ((low[frame + 1] & 0xFF) != 0xC0) {
+            frame += 2 + ((low[frame + 2] & 0xFF) << 8 | low[frame + 3] & 0xFF);
+        }
+        assertEquals(0x22, low[frame + 11]);
+        low[frame + 11] = 0x11; // 색을 줄이지 않고 저장한 사진은 다시 저장하면 더 작아진다
+        assertFalse(S2ImageUtil.isCompactJpeg(low, 1.2));
+        for (int length = 0; length < 700; length++) { // 끊긴 머리글
+            assertFalse(S2ImageUtil.isCompactJpeg(java.util.Arrays.copyOf(own, length), 1.2));
+        }
+    }
+
+    @Test
     void 여러_크기를_한_번에_만들면_따로_만든_것과_같다() throws Exception {
         byte[] photo = insertJpegSegment(write(noise(1201, 800, BufferedImage.TYPE_INT_RGB), "jpg"), 0xFE, "SECRET-COMMENT");
         // 2048: 무손실로 둠, 1000: 다시 저장
