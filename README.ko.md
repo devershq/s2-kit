@@ -510,6 +510,8 @@ MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // 실패 시 S2JsonExcept
 `S2ImageUtil.reencodeToFit` 은 올린 사진을 다시 저장해(GPS 위치 같은 EXIF 정보 제거) 크기 상한에 맞춥니다.
 브라우저에서 이미 줄여 올리는 사진(`s2.image.js` 의 `S2Image.shrink`)에는 `sanitizeToFit` 을 쓰면, 이미 작고 바로 선 JPEG·PNG 는
 다시 압축하지 않고 메타데이터만 떼어 냅니다(무손실). 다시 저장해야 할 때는 투명한 부분이 없으면 JPEG 로 저장합니다.
+썸네일을 요청 밖(대기열 등)에서 만든다면 `stripMetadata` 로 메타데이터만 떼어 바로 저장할 수 있습니다. 그림을 풀지 않으므로 1밀리초 안팎이면 끝나고,
+떼는 것만으로 안 되는 사진(돌려야 함, JPEG·PNG 가 아님, 구조가 다름)이면 `null` 을 돌려줍니다.
 
 ```java
 private static final S2HtmlSanitizer SANITIZER = S2HtmlSanitizer.editor("/files/");
@@ -519,6 +521,7 @@ String text = SANITIZER.toPlainText(safe);                    // 검색·미리�
 byte[] image = S2ImageUtil.reencodeToFit(uploaded, 2048, 2048);
 byte[] photo = S2ImageUtil.sanitizeToFit(uploaded, 2048, 2048, 2 * 1024 * 1024);  // 브라우저에서 줄인 사진 — 2MB 안이면 두 번 압축하지 않음
 Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(uploaded, List.of(2048, 1440, 640), 2 * 1024 * 1024);  // 썸네일까지 여러 크기 — 사진은 한 번만 풂
+byte[] clean = S2ImageUtil.stripMetadata(uploaded);           // 풀지 않고 메타데이터만 뗌 — null 이면 sanitizeToFit 으로
 ```
 
 묶음은 `tools/editor-bundle/build.sh` 로 다시 만듭니다(정확한 버전은 그 폴더의 `package.json`). 스크립트가 ES2021 이후 호출 몇 개를 ES2020 으로 바꾸고

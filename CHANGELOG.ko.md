@@ -59,6 +59,8 @@
   다시 저장해야 할 때는 투명한 부분이 없으면 JPEG, 있으면 PNG. `sanitizeToFit(image, w, h, losslessMaxBytes)` 는 크기 안이라도 이 바이트를
   넘으면 다시 저장하고, 그래도 작아지지 않으면 메타데이터만 뗀 원본을 씀.
   `sanitizeToFit(image, List.of(2048, 1440, 640), losslessMaxBytes)` 는 사진을 한 번만 풀어 여러 크기(본문·썸네일)를 만듦.
+- `S2ImageUtil.stripMetadata`: 그림을 풀지 않고 JPEG·PNG 의 메타데이터만 뗌(1밀리초 안팎). 올린 사진을 바로 저장하고 썸네일은 나중에 만들 때 씀.
+  떼는 것만으로 안 되면(회전 정보가 있음, JPEG·PNG 가 아님, 구조가 예상과 다름) `null`.
 - `licenses/NOTICE` 에 jsoup·Tiptap 묶음을 적고, 묶음의 라이선스 원문은 `vendor/tiptap.bundle.LICENSES.txt` 에 둠.
 
 ### 변경
@@ -100,6 +102,8 @@
 - `S2Util.validate`: `title` 이 없는 입력칸의 메시지에 `[null]` 이 나오던 문제. `replaceChildren` 이 글자 노드를 `[object Text]` 로 넣던 문제. `copyText` 는 열린 대화상자 안에서도 예비 방식으로 복사한다.
 - `S2ImageUtil`(`scaleToFit` 포함)과 `S2PdfUtil.shrinkPdfImages`: 사진을 줄이면 글자의 획과 가는 선이 군데군데 빠지던 문제. `resizeToFit`·`reencodeToFit`·`sanitizeToFit` 의 결과가 1픽셀 작게 나올 수 있던 문제(2048×1366 을 1440 에 맞추면 너비 1439).
 - `S2ImageUtil.sanitizeToFit`: 투명 채널만 있고 비치는 픽셀은 없는 그림을 JPEG 가 아니라 PNG 로 저장해 파일이 훨씬 크던 문제(3000×2000 사진을 2048 에 맞추면 4.1MB → 214KB).
+- `S2ImageUtil.sanitizeToFit`: RGB 그대로 저장한 JPEG(Adobe 색 방식 표시가 있는 것)의 색이 바뀌던 문제 — 그 표시만은 남긴다. EXIF 로만 색 방식을 알 수 있던
+  드문 JPEG 는 정리한 뒤 Java 로 다시 읽으면 색이 바뀌어, EXIF 자리에 JFIF 표시를 넣는다.
 - 회색 그림이 밝아지던 문제(값 128 이 188 로) — `S2PdfUtil` 로 PDF 에 넣거나, `S2ImageUtil` 로 투명도가 있는 회색 PNG 를 줄이거나 JPEG 로 바꿀 때. 두 색만 쓴 그림(빨간 도장 등)이 PDF 에서 흑백이 되던 문제.
 - `S2PdfUtil.shrinkPdfImages`: 색 프로필이 든 JPEG 의 색이 달라지던 문제. 회색뿐인 그림은 회색으로 저장해 더 작아진다.
 - 성능: `S2PdfUtil` 이미지 병합은 한 장씩 읽고 PDF 병합은 파일마다 한 번만 읽는다. `S2ImageUtil` 은 JPEG·PNG 를 읽으면서 한 줄씩 줄여, 큰 사진도 원본 크기만큼 메모리를 쓰지 않는다(`S2PdfUtil.shrinkPdfImages` 도 같음). `S2S3FileManagerImpl.writeFile(Path, …)` 은 임시 파일을 거치지 않는다. `S2CollectionUtil.listSort` 는 정렬 값을 한 번만 읽고, `S2MarkupUtil.removeIncompleteTag` 는 한 번만 훑으며, `S2Util.fetch` 는 JSON 을 한 번만 파싱한다.

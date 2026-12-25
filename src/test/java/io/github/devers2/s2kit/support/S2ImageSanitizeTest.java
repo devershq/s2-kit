@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.awt.Transparency;
 import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.zip.CRC32;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
@@ -90,6 +93,48 @@ class S2ImageSanitizeTest {
         return new String(data, StandardCharsets.ISO_8859_1).contains(text);
     }
 
+    /** 세 성분의 이름(프레임과 스캔에 적힘)을 바꾼 JPEG */
+    private static byte[] renameComponents(byte[] jpeg, String names) {
+        byte[] out = jpeg.clone();
+        int at = 2;
+        while (true) {
+            int marker = out[at + 1] & 0xFF;
+            for (int i = 0; i < 3; i++) {
+                if (marker >= 0xC0 && marker <= 0xC2) {
+                    out[at + 10 + 3 * i] = (byte) names.charAt(i);
+                } else if (marker == 0xDA) {
+                    out[at + 5 + 2 * i] = (byte) names.charAt(i);
+                }
+            }
+            if (marker == 0xDA) {
+                return out;
+            }
+            at += 2 + ((out[at + 2] & 0xFF) << 8 | out[at + 3] & 0xFF);
+        }
+    }
+
+    /** RGB 값을 그대로, 색 성분을 줄이지 않고(4:4:4) 저장한 한 가지 색 JPEG. JFIF·Adobe 표시가 없다 */
+    private static byte[] rgbJpeg() throws Exception {
+        var image = new BufferedImage(64, 48, BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        graphics.setColor(new Color(150, 110, 140));
+        graphics.fillRect(0, 0, 64, 48);
+        graphics.dispose();
+        var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        var out = new ByteArrayOutputStream();
+        try (var output = ImageIO.createImageOutputStream(out)) {
+            writer.setOutput(output);
+            writer.write(null, new IIOImage(image.getRaster(), null, null), null); // 래스터는 색을 바꾸지 않고 쓴다
+        } finally {
+            writer.dispose();
+        }
+        return out.toByteArray();
+    }
+
+    private static Color color(byte[] image) throws Exception {
+        return new Color(ImageIO.read(new ByteArrayInputStream(image)).getRGB(20, 20));
+    }
+
     @Test
     void 작은_JPEG_는_다시_압축하지_않고_EXIF_주석_꼬리만_뗀다() throws Exception {
         byte[] plain = write(noise(300, 200, BufferedImage.TYPE_INT_RGB), "jpg");
@@ -112,6 +157,69 @@ class S2ImageSanitizeTest {
         byte[] plain = write(noise(50, 40, BufferedImage.TYPE_INT_RGB), "jpg");
         byte[] withIcc = insertJpegSegment(plain, 0xE2, "ICC_PROFILE\0\1\1fake-profile");
         assertArrayEquals(withIcc, S2ImageUtil.sanitizeToFit(withIcc, 2048, 2048));
+    }
+
+    // 크롬(libjpeg)도 Adobe 표시가 없고 성분 이름이 1·2·3 이면 YCbCr 로 읽는다 — 표시를 떼면 어디서나 색이 바뀐다
+    @Test
+    void RGB_로_저장한_JPEG_도_색이_바뀌지_않는다() throws Exception {
+        byte[] photo = insertJpegSegment(renameComponents(rgbJpeg(), "\1\2\3"), 0xEE, "Adobe\0\144\0\0\0\0\0SECRET-IN-ADOBE");
+        assertEquals(150, color(photo).getRed(), 3, "Adobe 표시대로 RGB 로 읽음");
+
+        for (byte[] clean : List.of(S2ImageUtil.sanitizeToFit(photo, 2048, 2048), S2ImageUtil.stripMetadata(photo))) {
+            assertEquals(color(photo), color(clean));
+            assertTrue(contains(clean, "Adobe"));
+            assertFalse(contains(clean, "SECRET-IN-ADOBE"), "색 방식이 적힌 앞 12바이트만 남긴다");
+        }
+        byte[] other = insertJpegSegment(renameComponents(rgbJpeg(), "RGB"), 0xEE, "Other-APP14-DATA");
+        assertFalse(contains(S2ImageUtil.stripMetadata(other), "APP14-DATA"), "Adobe 가 아닌 APP14 는 뺀다");
+    }
+
+    // Java 는 JFIF·EXIF·Adobe 표시가 모두 없고 성분 이름이 낯설면 4:4:4 사진을 RGB 로 짐작한다
+    @Test
+    void EXIF_로만_색_방식을_아는_JPEG_도_색이_바뀌지_않는다() throws Exception {
+        for (String names : List.of("\0\1\2", "\1\"#", "\1\2\3", "RGB")) {
+            byte[] photo = insertJpegSegment(renameComponents(rgbJpeg(), names), 0xE1, "Exif\0\0GPS-LOCATION");
+            byte[] clean = S2ImageUtil.stripMetadata(photo);
+            assertFalse(contains(clean, "GPS-LOCATION"));
+            assertEquals(color(photo), color(clean));
+            assertEquals(color(photo).getRed(), color(S2ImageUtil.sanitizeToFit(clean, 32, 32)).getRed(), 3, "정리한 사진으로 만든 썸네일");
+            assertArrayEquals(clean, S2ImageUtil.sanitizeToFit(photo, 2048, 2048));
+        }
+    }
+
+    @Test
+    void 메타데이터만_떼면_풀어서_정리한_것과_바이트까지_같다() throws Exception {
+        byte[] jpeg = write(noise(300, 200, BufferedImage.TYPE_INT_RGB), "jpg");
+        byte[] png = write(noise(120, 80, BufferedImage.TYPE_INT_ARGB), "png");
+        byte[] dirtyJpeg = concat(insertJpegSegment(insertJpegSegment(jpeg, 0xE2, "ICC_PROFILE\0\1\1fake-profile"), 0xE1,
+                "Exif\0\0GPS-LOCATION-37.5,127.0"), "HIDDEN-AFTER-EOI");
+        byte[] dirtyPng = concat(insertPngChunk(png, "tEXt", "Comment\0GPS-LOCATION"), "HIDDEN");
+        for (byte[] image : List.of(jpeg, png, dirtyJpeg, dirtyPng)) {
+            byte[] before = image.clone();
+            byte[] clean = S2ImageUtil.stripMetadata(image);
+            assertArrayEquals(S2ImageUtil.sanitizeToFit(image, 2048, 2048), clean);
+            assertNotSame(image, clean);
+            assertArrayEquals(before, image, "받은 배열은 그대로");
+            assertFalse(contains(clean, "GPS-LOCATION") || contains(clean, "HIDDEN"));
+        }
+    }
+
+    @Test
+    void 메타데이터만_떼어서는_안_되는_사진은_null_이다() throws Exception {
+        byte[] jpeg = write(noise(30, 20, BufferedImage.TYPE_INT_RGB), "jpg");
+        byte[] png = write(noise(30, 20, BufferedImage.TYPE_INT_RGB), "png");
+        byte[] lying = insertJpegSegment(jpeg, 0xE1, "Exif\0\0MM\0*\0\0\0\b\0\1\1\22\0\3\0\0\0\1\0\6\0\0\0\0\0\0");
+        assertNull(S2ImageUtil.stripMetadata(lying), "돌려야 하는 사진");
+        for (String format : List.of("gif", "bmp")) {
+            assertNull(S2ImageUtil.stripMetadata(write(noise(30, 20, BufferedImage.TYPE_INT_RGB), format)), format);
+        }
+        for (int length : new int[] { 0, 1, 3, 9, 300, jpeg.length - 1 }) {
+            assertNull(S2ImageUtil.stripMetadata(java.util.Arrays.copyOf(jpeg, length)), "끊긴 JPEG " + length);
+        }
+        for (int length : new int[] { 7, 8, 40, png.length - 1 }) {
+            assertNull(S2ImageUtil.stripMetadata(java.util.Arrays.copyOf(png, length)), "끊긴 PNG " + length);
+        }
+        assertNull(S2ImageUtil.stripMetadata("<svg></svg>".getBytes(StandardCharsets.US_ASCII)));
     }
 
     @Test

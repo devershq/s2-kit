@@ -77,6 +77,9 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
   writes JPEG unless the image has transparency, otherwise PNG. `sanitizeToFit(image, w, h, losslessMaxBytes)` also
   re-encodes a fitting file larger than that many bytes, and keeps the stripped original if re-encoding does not make it smaller.
   `sanitizeToFit(image, List.of(2048, 1440, 640), losslessMaxBytes)` makes several sizes (photo and thumbnails) while decoding it once.
+- `S2ImageUtil.stripMetadata`: removes only the metadata of a JPEG or PNG without decoding it (about a millisecond), so an upload
+  can be stored at once and its thumbnails made later. Returns `null` when that is not enough (it must be turned upright, is not a JPEG or
+  PNG, or has an unexpected structure).
 - `licenses/NOTICE` lists jsoup and the Tiptap bundle; the bundle's license texts are in `vendor/tiptap.bundle.LICENSES.txt`.
 
 ### Changed
@@ -123,6 +126,7 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 - `S2Util.validate`: messages for a field without a `title` contained `[null]`. `replaceChildren` inserted text nodes as `[object Text]`. The fallback of `copyText` also works inside an open dialog.
 - `S2ImageUtil` (including `scaleToFit`) and `S2PdfUtil.shrinkPdfImages`: strokes of text and thin lines partly disappeared from shrunk images; `resizeToFit`, `reencodeToFit` and `sanitizeToFit` could return an image one pixel too small (2048×1366 fitted to 1440 became 1439 wide).
 - `S2ImageUtil.sanitizeToFit`: an image with an alpha channel but no transparent pixel was saved as PNG instead of JPEG, which made the file much larger (a 3000×2000 photo fitted to 2048: 4.1 MB → 214 KB).
+- `S2ImageUtil.sanitizeToFit`: the colors of a JPEG stored as RGB (marked by an Adobe color transform) changed; that marker is now kept. For rare JPEGs whose color format was only known from their EXIF data, Java misread the colors of the cleaned file, so a JFIF marker now takes the place of the EXIF data.
 - Gray images became brighter (128 turned into 188) when put into a PDF with `S2PdfUtil`, and when `S2ImageUtil` shrank a gray PNG with transparency or saved it as JPEG. Images with only two colors, such as a red stamp, became black and white in a PDF.
 - `S2PdfUtil.shrinkPdfImages`: the colors of a JPEG with an embedded color profile changed. Pictures that contain only grays are now stored as gray, which makes them smaller.
 - Performance: `S2PdfUtil` reads images to merge one at a time and each PDF to merge only once. `S2ImageUtil` shrinks JPEG and PNG line by line while reading, so a large photo never needs its full size in memory (`S2PdfUtil.shrinkPdfImages` does the same). `S2S3FileManagerImpl.writeFile(Path, …)` skips the temporary file. `S2CollectionUtil.listSort` reads each sort value once, `S2MarkupUtil.removeIncompleteTag` makes a single pass, and `S2Util.fetch` parses JSON once.

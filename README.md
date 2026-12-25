@@ -516,7 +516,9 @@ the tags the editor makes, allows `http`/`https`/`mailto` links with `rel="nofol
 only from the given address prefixes. `S2ImageUtil.reencodeToFit` re-encodes uploaded images (dropping EXIF metadata
 such as GPS location) and shrinks them to a size limit. For photos already shrunk in the browser (`S2Image.shrink` in
 `s2.image.js`), `sanitizeToFit` leaves a small, upright JPEG or PNG uncompressed again and only strips its metadata
-(lossless); when it must re-encode, it writes JPEG unless the image has transparency.
+(lossless); when it must re-encode, it writes JPEG unless the image has transparency. When thumbnails are made outside
+the request (in a queue), `stripMetadata` strips the metadata without decoding the photo, in about a millisecond, so it can be
+stored at once; it returns `null` when that is not enough (must be turned upright, not a JPEG or PNG, unexpected structure).
 
 ```java
 private static final S2HtmlSanitizer SANITIZER = S2HtmlSanitizer.editor("/files/");
@@ -526,6 +528,7 @@ String text = SANITIZER.toPlainText(safe);                    // for search, pre
 byte[] image = S2ImageUtil.reencodeToFit(uploaded, 2048, 2048);
 byte[] photo = S2ImageUtil.sanitizeToFit(uploaded, 2048, 2048, 2 * 1024 * 1024);  // shrunk in the browser — no second encode under 2 MB
 Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(uploaded, List.of(2048, 1440, 640), 2 * 1024 * 1024);  // thumbnails too — decodes the photo once
+byte[] clean = S2ImageUtil.stripMetadata(uploaded);           // strips metadata without decoding — if null, use sanitizeToFit
 ```
 
 The bundle is rebuilt with `tools/editor-bundle/build.sh` (exact versions in its `package.json`). The script rewrites the

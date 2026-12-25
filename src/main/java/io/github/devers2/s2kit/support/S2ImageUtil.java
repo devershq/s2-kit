@@ -299,7 +299,7 @@ public class S2ImageUtil {
      * 브라우저에서 이미 줄여 올린 사진({@code s2.image.js})에 쓴다.
      * <ul>
      * <li>떼어 내는 것: JPEG 의 EXIF·XMP(APP1)·그 밖의 APPn·주석, PNG 의 글 조각(tEXt·zTXt·iTXt)·eXIf·tIME 등 표시에 필요 없는 조각,
-     * 그리고 끝 표시 뒤에 붙은 데이터. 남기는 것: 그림 데이터와 색 정보(JFIF·ICC 프로필, PNG 의 gAMA·cHRM·sRGB·iCCP·tRNS 등).</li>
+     * 그리고 끝 표시 뒤에 붙은 데이터. 남기는 것: 그림 데이터와 색 정보(JFIF·ICC 프로필·Adobe 색 방식 표시, PNG 의 gAMA·cHRM·sRGB·iCCP·tRNS 등).</li>
      * <li>다시 저장해야 할 때(크기를 넘음·회전 정보가 있음·JPEG/PNG 가 아님): 투명한 부분이 없으면 JPEG(품질 {@link #JPEG_QUALITY}),
      * 있으면 PNG. 투명 채널이 있어도 비치는 픽셀이 없으면 JPEG 로 저장한다. 움직이는 GIF 는 첫 장면만 남는다.</li>
      * </ul>
@@ -383,6 +383,45 @@ public class S2ImageUtil {
             throw new S2RuntimeException("Cannot fit the image size: " + e.getMessage(), e);
         }
         return sizes;
+    }
+
+    /**
+     * Removes only the metadata of a JPEG or PNG, without decoding the picture — a fraction of a millisecond for a photo the browser
+     * already shrunk. For a file that {@link #sanitizeToFit(byte[], int, int)} would not re-encode, the result is the same bytes. Use it
+     * to store an upload right away and make the thumbnails later.
+     * <p>
+     * The picture itself is not checked, so a file with damaged image data passes, and the size is not limited: check the file size and the
+     * dimensions first.
+     * </p>
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * JPEG·PNG 의 메타데이터만 뗀다. 그림을 풀지 않으므로 브라우저에서 이미 줄인 사진이면 1밀리초도 걸리지 않는다.
+     * {@link #sanitizeToFit(byte[], int, int)} 가 다시 저장하지 않을 사진이면 결과 바이트가 서로 같다. 올린 사진을 바로 저장하고 썸네일은 나중에
+     * 만들 때 쓴다.
+     * <p>
+     * 그림은 확인하지 않는다 — 그림 데이터가 깨진 파일도 통과하고 크기 제한도 없으므로, 파일 크기와 가로·세로는 먼저 확인한다.
+     * </p>
+     *
+     * <pre>{@code
+     * byte[] clean = S2ImageUtil.stripMetadata(upload);
+     * if (clean == null) {
+     *     clean = S2ImageUtil.sanitizeToFit(upload, 2048, 2048);
+     * }
+     * }</pre>
+     *
+     * @param image Image bytes | 이미지 바이트
+     * @return The image without metadata (a new array), or {@code null} when that is not enough: not a JPEG or PNG, a photo that its EXIF
+     *         orientation turns, or a file with an unexpected structure | 메타데이터를 뗀 이미지 (새 배열). 떼는 것만으로 안 되면
+     *         {@code null} — JPEG·PNG 가 아니거나, EXIF 회전 정보대로 돌려야 하는 사진이거나, 파일 구조가 예상과 다를 때
+     */
+    public static byte[] stripMetadata(byte[] image) {
+        Objects.requireNonNull(image, "image");
+        if (exifOrientation(image) > 1) {
+            return null; // 회전 정보를 떼면 옆으로 누운 채 보인다
+        }
+        var jpeg = stripJpegMetadata(image);
+        return jpeg != null ? jpeg : stripPngMetadata(image);
     }
 
     /* RESIZE: 바꿀 것이 없으면 원본, REENCODE: 늘 다시 저장(형식 유지), SANITIZE: 무손실로 메타데이터만 떼거나 다시 저장(불투명하면 JPEG) */
@@ -802,13 +841,13 @@ public class S2ImageUtil {
     }
 
     /**
-     * JPEG without metadata segments: keeps SOI, JFIF (APP0), ICC profile (APP2), tables, frames and scans up to EOI; drops
-     * EXIF/XMP (APP1), other APPn, comments and anything after EOI. {@code null} when the structure is not as expected.
+     * JPEG without metadata segments: keeps SOI, JFIF (APP0), ICC profile (APP2), Adobe colour transform (APP14), tables, frames and scans up to
+     * EOI; drops EXIF/XMP (APP1), other APPn, comments and anything after EOI. {@code null} when the structure is not as expected.
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
-     * 메타데이터 조각을 뺀 JPEG — SOI·JFIF(APP0)·ICC 프로필(APP2)·표·프레임·스캔을 EOI 까지 남기고, EXIF·XMP(APP1)·그 밖의 APPn·주석·EOI 뒤
-     * 데이터를 뺀다. 구조가 예상과 다르면 {@code null}(호출한 쪽이 다시 저장).
+     * 메타데이터 조각을 뺀 JPEG — SOI·JFIF(APP0)·ICC 프로필(APP2)·Adobe 색 방식 표시(APP14)·표·프레임·스캔을 EOI 까지 남기고, EXIF·XMP(APP1)·그 밖의
+     * APPn·주석·EOI 뒤 데이터를 뺀다. 구조가 예상과 다르면 {@code null}(호출한 쪽이 다시 저장).
      */
     static byte[] stripJpegMetadata(byte[] jpeg) {
         if (jpeg.length < 4 || (jpeg[0] & 0xFF) != 0xFF || (jpeg[1] & 0xFF) != 0xD8) {
@@ -817,6 +856,9 @@ public class S2ImageUtil {
         var out = new ByteArrayOutputStream(jpeg.length);
         out.write(0xFF);
         out.write(0xD8);
+        boolean marked = false; // 색 방식을 알려 주는 JFIF·Adobe 조각을 남겼는지
+        boolean guessed = false; // 그런 조각이 없으면 Java 가 색 방식을 짐작해야 하는 프레임인지
+        boolean exif = false;
         int pos = 2;
         while (pos + 2 <= jpeg.length) {
             if ((jpeg[pos] & 0xFF) != 0xFF) {
@@ -830,7 +872,7 @@ public class S2ImageUtil {
             if (marker == 0xD9) { // EOI — 뒤에 붙은 데이터는 버린다
                 out.write(0xFF);
                 out.write(0xD9);
-                return out.toByteArray();
+                return exif && guessed && !marked ? withJfif(out.toByteArray()) : out.toByteArray();
             }
             if (pos + 4 > jpeg.length) {
                 return null;
@@ -847,6 +889,15 @@ public class S2ImageUtil {
             if (!drop) {
                 out.write(jpeg, pos, end - pos);
             }
+            if (marker == 0xEE && end - pos >= 16 && startsWith(jpeg, pos + 4, end, "Adobe")) {
+                // 색을 담은 방식(RGB·YCbCr·CMYK)이 적혀 있어 빼면 색이 바뀐다 — 그것이 적힌 앞 12바이트만 남긴다
+                out.writeBytes(new byte[] { (byte) 0xFF, (byte) 0xEE, 0, 14 });
+                out.write(jpeg, pos + 4, 12);
+                marked = true;
+            }
+            marked |= marker == 0xE0 && startsWith(jpeg, pos + 4, end, "JFIF\0");
+            exif |= marker == 0xE1 && startsWith(jpeg, pos + 4, end, "Exif\0");
+            guessed |= marker >= 0xC0 && marker <= 0xC2 && end - pos >= 19 && isUnusualColorFrame(jpeg, pos + 4);
             pos = end;
             if (marker == 0xDA) { // SOS — 다음 표시(RST 제외)까지가 압축된 그림 데이터
                 int scan = pos;
@@ -867,6 +918,21 @@ public class S2ImageUtil {
             }
         }
         return null;
+    }
+
+    /** 세 성분의 이름이 1·2·3(YCbCr)도 R·G·B 도 아닌 프레임인지. 이런 사진은 JFIF·EXIF·Adobe 표시가 없으면 Java 가 RGB 로 잘못 읽을 수 있다 */
+    private static boolean isUnusualColorFrame(byte[] jpeg, int frame) {
+        int names = (jpeg[frame + 6] & 0xFF) << 16 | (jpeg[frame + 9] & 0xFF) << 8 | jpeg[frame + 12] & 0xFF;
+        return jpeg[frame + 5] == 3 && names != 0x010203 && names != ('R' << 16 | 'G' << 8 | 'B');
+    }
+
+    /** SOI 바로 뒤에 JFIF 조각을 넣은 JPEG — 색 방식이 YCbCr 임을 알려 주던 EXIF 를 뺀 자리를 대신한다 */
+    private static byte[] withJfif(byte[] jpeg) {
+        var out = new ByteArrayOutputStream(jpeg.length + 18);
+        out.write(jpeg, 0, 2);
+        out.writeBytes(new byte[] { (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0 });
+        out.write(jpeg, 2, jpeg.length - 2);
+        return out.toByteArray();
     }
 
     /** 품질 {@link #JPEG_QUALITY}로 저장한 JPEG 의 밝기 양자화 값 가운데 낮은 주파수 28칸의 합 */
