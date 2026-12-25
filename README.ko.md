@@ -82,7 +82,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2.internal:s2-kit:2.3.0'
+    implementation 'io.github.devers2.internal:s2-kit:2.3.1'
 }
 ```
 
@@ -92,7 +92,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>2.3.0</version>
+    <version>2.3.1</version>
 </dependency>
 ```
 
@@ -122,7 +122,7 @@ plugins {
 
 dependencies {
     // 기본: s2-kit (s2-core 자동 포함)
-    implementation 'io.github.devers2.internal:s2-kit:2.3.0'
+    implementation 'io.github.devers2.internal:s2-kit:2.3.1'
 
     // [선택] PDF 스탬프·쪽 번호·병합 (S2PdfUtil)
     // implementation 'org.apache.pdfbox:pdfbox:3.0.8'
@@ -147,7 +147,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>2.3.0</version>
+    <version>2.3.1</version>
 </dependency>
 
 
@@ -601,7 +601,7 @@ else if (result !== 'prompt') showHowToAllow(result);  // 'denied'·'needs-insta
 
 ---
 
-s2-kit Version: 2.3.0 (2026-12-24)
+s2-kit Version: 2.3.1 (2026-12-25)
 
 [//]: # 'S2_DEPS_INFO_START'
 
