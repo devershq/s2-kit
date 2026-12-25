@@ -30,12 +30,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import io.github.devers2.s2util.exception.S2RuntimeException;
 
 /**
- * TIFF and BMP files that make the JDK use far more memory than their image size are refused; ordinary files keep working.
+ * Image files that make the JDK use far more memory or time than their image size are refused; ordinary files keep working.
  *
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 그림 크기에 비해 메모리를 훨씬 많이 쓰게 하는 TIFF·BMP 는 풀기 전에 거절하고, 보통 파일은 그대로 읽는지 확인합니다.
+ * 그림 크기에 비해 메모리나 시간을 훨씬 많이 쓰게 하는 파일은 풀기 전에 거절하고, 보통 파일은 그대로 읽는지 확인합니다.
  */
 class S2ImageGuardTest {
 
@@ -148,6 +148,16 @@ class S2ImageGuardTest {
         return changed;
     }
 
+    /** 빈 겹(scan)을 되풀이한 JPEG. 겹 하나는 10바이트다 */
+    private static byte[] layered(int width, int height, int scans) throws IOException {
+        var jpeg = claim(jpeg(picture(16, 16, BufferedImage.TYPE_INT_RGB), false), 0xC0, width, height);
+        var out = buffer(segment(jpeg, 0xDA) + 10 * scans + 2).put(jpeg, 0, segment(jpeg, 0xDA));
+        for (int i = 0; i < scans; i++) {
+            out.put(new byte[] { -1, -38, 0, 8, 1, 1, 0, 0, 63, 0 });
+        }
+        return out.put((byte) 0xFF).put((byte) 0xD9).array();
+    }
+
     private static byte[] bmp(int bits, int compression, int imageSize, int colorsUsed, byte[] data) {
         var header = buffer(54).put((byte) 'B').put((byte) 'M').putInt(54 + data.length).putInt(0).putInt(54).putInt(40).putInt(16).putInt(16)
                 .putShort((short) 1).putShort((short) bits).putInt(compression).putInt(imageSize).putInt(0).putInt(0).putInt(colorsUsed).putInt(0);
@@ -217,6 +227,20 @@ class S2ImageGuardTest {
         all.put("채널 수를 빼고 JPEG 의 채널 수를 쓰게 함", tiff(small, with(doubles, longs(256, 10000), longs(257, 10000), longs(273, 8), longs(278, 10000),
                 longs(279, 50))));
 
+        // JDK 는 겹마다 그림 전체를 다시 내보낸다
+        all.put("빈 겹이 60개인 1억 화소 JPEG", layered(10_000, 10_000, 60));
+        all.put("빈 겹이 50만 개인 작은 JPEG", layered(16, 16, 500_000));
+        var layers = layered(4000, 4000, 300);
+        var top = segment(layers, 0xDA);
+        all.put("TIFF 에 든 JPEG 의 겹이 많음", tiff(layers, with(jpegTiff(7, 4000, 4000), longs(273, 8), longs(278, 4000), longs(279, layers.length))));
+        all.put("옛 방식 조각의 겹이 많음", tiff(layers, with(jpegTiff(6, 4000, 4000), longs(273, 8 + top), longs(278, 4000), longs(279, layers.length - top),
+                longs(513, 8), longs(514, top))));
+        var above = Arrays.copyOf(layers, layers.length - 2);
+        all.put("옛 방식 머리글에 겹을 숨김", tiff(join(above, new byte[64]), with(jpegTiff(6, 4000, 4000), longs(273, 8 + above.length), longs(278, 4000),
+                longs(279, 64), longs(513, 8), longs(514, above.length))));
+        all.put("옛 방식으로 따로 가리킨 JPEG 의 겹이 많음", tiff(layers, with(jpegTiff(6, 4000, 4000), longs(273, 100), longs(278, 4000), longs(279, 64),
+                longs(513, 8))));
+
         // 작은 파일로 같은 자리를 되풀이해 읽거나, 그림 밖을 한없이 풀게 함
         var table = new byte[4096];
         Arrays.fill(table, 0, 16, (byte) 255);
@@ -239,7 +263,7 @@ class S2ImageGuardTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("dangerous")
-    void 그림보다_메모리를_훨씬_많이_쓰게_하는_파일은_풀기_전에_거절한다(String name, byte[] image) {
+    void 메모리나_시간을_터무니없이_쓰게_하는_파일은_풀기_전에_거절한다(String name, byte[] image) {
         assertThrows(S2LocalizedIOException.class, () -> S2ImageGuard.check(image));
         assertThrows(S2RuntimeException.class, () -> S2ImageUtil.reencodeToFit(image, 100, 100), "이미지 변환");
         assertThrows(IOException.class, () -> S2PdfEngine.withImageReader(image, reader -> reader.read(0)), "PDF 변환");
@@ -329,6 +353,10 @@ class S2ImageGuardTest {
         var ignored = tiff(ZEROS, with(RGB_10X10, longs(273, 8), longs(278, 10), longs(279, ZEROS.length), new Tag(347, 7, 500_000_000, null),
                 new Tag(60000, 99, 0, new byte[8])));
         assertEquals(10, ImageIO.read(new ByteArrayInputStream(S2ImageUtil.reencodeToFit(ignored, 100, 100))).getWidth());
+        // 점진식 JPEG: 가장 많은 것이 18겹(CMYK)이다. 화소가 너무 많은 것은 여기서 막지 않는다 (해상도가 너무 크다고 따로 알려 줌)
+        for (var jpeg : List.of(layered(10_000, 10_000, 18), layered(4000, 5000, 100), layered(60_000, 60_000, 18))) {
+            assertDoesNotThrow(() -> S2ImageGuard.check(jpeg));
+        }
         // 보통 BMP
         var bmp = new ByteArrayOutputStream();
         ImageIO.write(picture(30, 20, BufferedImage.TYPE_INT_RGB), "bmp", bmp);

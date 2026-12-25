@@ -143,7 +143,7 @@ final class S2ImageShrinker extends WritableRaster {
             }
             var type = types.next();
             shrinker = new S2ImageShrinker(type, reader.getWidth(0), sourceHeight, width, height);
-            shrinker.draftsLeft = format.equals("jpeg") ? Math.max(0, countScans(image) - 1) : 0;
+            shrinker.draftsLeft = format.equals("jpeg") ? Math.max(0, countScans(image, 0, image.length) - 1) : 0;
             var param = reader.getDefaultReadParam();
             param.setDestination(new BufferedImage(type.getColorModel(), shrinker, type.getColorModel().isAlphaPremultiplied(), null));
             reader.read(0, param);
@@ -229,15 +229,16 @@ final class S2ImageShrinker extends WritableRaster {
 
     /**
      * JPEG 에 그림이 몇 번 나뉘어 들어 있는지. 프로그레시브 JPEG 는 흐린 그림부터 이 횟수만큼 보내고 마지막 것이 완성본이다.
-     * 잘못 세면 줄 수가 맞지 않아 {@link #read}가 {@code null} 을 돌려줄 뿐 틀린 그림이 나오지는 않는다.
+     * 잘못 세면 줄 수가 맞지 않아 {@link #read}가 {@code null} 을 돌려줄 뿐 틀린 그림이 나오지는 않는다. {@link S2ImageGuard}는 이 수로 거절하므로,
+     * JDK 가 쓰는 libjpeg 과 같은 규칙으로 따라간다.
      */
-    private static int countScans(byte[] jpeg) {
+    static int countScans(byte[] jpeg, int from, int to) {
         int scans = 0;
-        int at = 2;
-        while (at + 3 < jpeg.length) {
+        int at = from;
+        while (at + 3 < to) {
             int marker = jpeg[at + 1] & 0xFF;
-            if ((jpeg[at] & 0xFF) != 0xFF || marker == 0 || marker == 0xFF || marker >= 0xD0 && marker <= 0xD7) {
-                at++; // 압축된 그림 데이터
+            if ((jpeg[at] & 0xFF) != 0xFF || marker <= 1 || marker == 0xFF || marker >= 0xD0 && marker <= 0xD8) {
+                at++; // 압축된 그림 데이터이거나 길이가 없는 표시
             } else if (marker == 0xD9) {
                 break;
             } else {

@@ -27,15 +27,16 @@ import java.util.Map;
 import io.github.devers2.s2kit.S2KitMessages;
 
 /**
- * Refuses TIFF and BMP files that need far more memory than the image size they declare, before they are decoded
+ * Refuses image files that need far more memory or time than the image size they declare, before they are decoded
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 적힌 그림 크기에 비해 터무니없이 많은 메모리를 쓰게 만드는 TIFF·BMP 를 풀기 전에 거절한다. 다른 형식은 {@link S2ImageUtil#MAX_PIXELS}만 지키면
- * 메모리가 그림 크기에 비례하지만, 이 둘은 백 바이트쯤 되는 파일로도 {@code OutOfMemoryError}가 난다.
+ * 적힌 그림 크기에 비해 터무니없이 많은 메모리나 시간을 쓰게 만드는 파일을 풀기 전에 거절한다. {@link S2ImageUtil#MAX_PIXELS}만 지키면 되는 형식이
+ * 대부분이지만, TIFF·BMP 는 백 바이트쯤 되는 파일로도 {@code OutOfMemoryError}가 나고 JPEG 는 1KB 로 CPU 를 15초쯤 붙든다.
  * <ul>
  * <li>TIFF: 조각(타일)의 크기, 표본당 비트 수, 안에 든 JPEG 의 크기를 그림 크기와 따로 적고, JDK 는 적힌 대로 메모리를 잡는다</li>
  * <li>BMP: JPEG·PNG 를 통째로 담을 수 있고, 그 크기는 BMP 에 적힌 크기와 상관없다</li>
+ * <li>JPEG: 그림을 여러 겹(scan)으로 나눠 담을 수 있고, JDK 는 겹마다 그림 전체를 다시 내보낸다. 빈 겹 하나는 10바이트면 된다</li>
  * </ul>
  * <p>
  * ImageIO 를 부르기 전에 파일의 바이트만 보고 판단한다. JDK 가 읽는 값과 다른 값을 보면 소용없으므로, 태그를 고르는 규칙은 JDK 의 TIFF 읽기(17·21·25 가
@@ -58,6 +59,10 @@ final class S2ImageGuard {
     private static final int MAX_SEGMENTS = 200;
     /** JPEG 가 가질 수 있는 같은 종류의 표 개수 */
     private static final int MAX_TABLES = 4;
+    /** JPEG 의 겹 수. 점진식이라도 보통 10겹, 많아야 18겹(CMYK)이다 (안드로이드 등이 쓰는 Skia 도 100겹에서 그만 읽음) */
+    private static final int MAX_SCANS = 100;
+    /** 겹마다 내보내는 화소를 모두 더한 수. 가장 큰 그림이 20겹일 때와 같다 */
+    private static final long MAX_SCANNED = S2ImageUtil.MAX_PIXELS * 20;
 
     /* TIFF 태그 */
     private static final int WIDTH = 256;
@@ -99,6 +104,14 @@ final class S2ImageGuard {
     private long reads;
     /** {@link #findImageData}가 마지막으로 찾은, 크기가 적힌 조각(SOF)의 위치 */
     private long frame;
+    /** JPEG 의 겹마다 내보낼 화소를 모두 더한 수 */
+    private long scanned;
+
+    /** 태그가 없는 JPEG */
+    private S2ImageGuard(byte[] data) {
+        this.data = data;
+        little = false;
+    }
 
     /** TIFF 첫 그림의 태그를 읽는다. {@code unknownEntry} 는 모르는 자료형의 항목에서 건너뛸 바이트 수 */
     private S2ImageGuard(byte[] data, int unknownEntry) throws IOException {
@@ -127,17 +140,23 @@ final class S2ImageGuard {
     }
 
     /**
-     * TIFF·BMP 이면 풀어도 되는지 확인한다. 다른 형식은 그냥 지나간다.
+     * JPEG·TIFF·BMP 이면 풀어도 되는지 확인한다. 다른 형식은 그냥 지나간다.
      *
      * @param data 이미지 파일의 내용
-     * @throws IOException 적힌 크기에 비해 메모리가 너무 많이 필요하거나, 구조가 어긋나 얼마나 필요한지 알 수 없을 때
+     * @throws IOException 적힌 크기에 비해 메모리나 시간이 너무 많이 필요하거나, 구조가 어긋나 얼마나 필요한지 알 수 없을 때
      */
     static void check(byte[] data) throws IOException {
         if (data.length < 34) {
-            return; // 두 형식 모두 머리글도 다 들어가지 않는다
+            return; // 어느 형식이든 머리글도 다 들어가지 않는다
         }
         var signature = S2ImageUtil.readInt(data, 0, 4, false);
-        if (signature >> 16 == 0x424D) { // BM
+        if (signature >> 8 == 0xFFD8FF) {
+            var jpeg = new S2ImageGuard(data);
+            // 머리글을 못 따라가면 가장 큰 그림으로 본다. 정상 파일은 그래도 겹 수가 넘지 않는다
+            var pixels = jpeg.findImageData(0, data.length, 0xFFFF, 0xFFFF, false) < 0 ? S2ImageUtil.MAX_PIXELS
+                    : jpeg.number(jpeg.frame + 5, 2) * jpeg.number(jpeg.frame + 7, 2);
+            jpeg.addScans(0, data.length, Math.min(pixels, S2ImageUtil.MAX_PIXELS)); // 화소가 더 많은 그림은 부른 쪽이 거절한다
+        } else if (signature >> 16 == 0x424D) { // BM
             // 14: 머리글 크기(12 는 압축이 없는 옛 형식), 30: 압축 방식(4 는 JPEG, 5 는 PNG 를 담음)
             var compression = S2ImageUtil.readInt(data, 30, 4, true);
             if (S2ImageUtil.readInt(data, 14, 4, true) != 12 && (compression == 4 || compression == 5)) {
@@ -246,9 +265,13 @@ final class S2ImageGuard {
             var length = value(lengths, i, 0);
             addReads(tables + length);
             // 옛 방식은 조각이 하나일 때만 그 안의 JPEG 를 그대로 푼다. 그 밖에는 따로 둔 머리글을 쓰고, 그것도 없으면 JDK 가 조각 크기로 만든다
-            if ((compression == JPEG || compression == OLD_JPEG && count(offsets) == 1 && isJpeg(from))
-                    && findImageData(from, compression == JPEG ? from + length : data.length, maxWidth, maxHeight, false) < 0) {
+            var whole = compression == OLD_JPEG && count(offsets) == 1 && isJpeg(from);
+            var to = whole ? data.length : from + length;
+            if ((compression == JPEG || whole) && findImageData(from, to, maxWidth, maxHeight, false) < 0) {
                 throw refused("the JPEG in the TIFF is damaged or larger than its tile");
+            }
+            if (compression == JPEG || compression == OLD_JPEG) {
+                addScans(from, to, maxWidth * maxHeight);
             }
         }
     }
@@ -271,6 +294,9 @@ final class S2ImageGuard {
                 to -= 2;
             }
             var found = findImageData(from, to, maxWidth, maxHeight, true);
+            if (found >= 0 && found < to && found + 2 + number(found + 2, 2, false) != to) {
+                found = -1; // 뒤에 조각이 바로 붙으므로, 그림 데이터가 시작되는 곳에서 끝나야 한다
+            }
             var overwritten = from;
             while (overwritten < to && (overwritten + 2 > to || number(overwritten, 2, false) != 0xFFC0)) {
                 overwritten++;
@@ -278,10 +304,12 @@ final class S2ImageGuard {
             if (found < 0 || overwritten != (frame < 0 ? to : frame)) {
                 throw refused("the JPEG header of the TIFF is damaged");
             }
-        } else if (count(tiles) == 1 && (!entries.containsKey(JPEG_LENGTH) || from < firstTile && firstTile < to)
-                && findImageData(from, data.length, maxWidth, maxHeight, false) < 0) {
+        } else if (count(tiles) == 1 && (!entries.containsKey(JPEG_LENGTH) || from < firstTile && firstTile < to)) {
             // 조각을 품은 온전한 JPEG: 그 자리부터 그대로 푼다. 이 밖에는 쓰지 않는다
-            throw refused("the JPEG in the TIFF is damaged or larger than the image");
+            if (findImageData(from, data.length, maxWidth, maxHeight, false) < 0) {
+                throw refused("the JPEG in the TIFF is damaged or larger than the image");
+            }
+            addScans(from, data.length, maxWidth * maxHeight);
         }
     }
 
@@ -290,6 +318,15 @@ final class S2ImageGuard {
         var length = value(JPEG_LENGTH, 0, 0);
         var firstTile = value(first(TILE_OFFSETS, STRIP_OFFSETS, JPEG_OFFSET), 0, 0);
         return length >= 2 && value(JPEG_OFFSET, 0, data.length) + length <= Math.min(firstTile, data.length);
+    }
+
+    /** 이 범위의 JPEG 를 풀 때 겹마다 내보낼 화소를 더한다 */
+    private void addScans(long from, long to, long pixels) throws IOException {
+        var scans = from < data.length ? S2ImageShrinker.countScans(data, (int) from, (int) Math.min(to, data.length)) : 0;
+        scanned += scans * pixels;
+        if (scans > MAX_SCANS || scanned > MAX_SCANNED) {
+            throw refused("the JPEG has too many scans (" + scans + ")");
+        }
     }
 
     /** 따로 둔 표가 온전한 JPEG 조각으로만 돼 있는지 확인한다. 끝이 잘려 있으면 뒤에 붙는 내용과 이어져 다른 크기로 읽힌다 */
