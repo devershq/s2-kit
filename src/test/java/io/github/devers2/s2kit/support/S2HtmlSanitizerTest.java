@@ -51,4 +51,13 @@ class S2HtmlSanitizerTest {
     void 글자만_뽑는다() {
         assertEquals("제목 본문 하나", sanitizer.toPlainText("<h2>제목</h2><p>본문</p><ul><li>하나</li></ul>"));
     }
+
+    @Test
+    void 글자_수는_에디터가_보여_주는_수와_같다() {
+        // 14 는 tools/editor-bundle/verify-legacy.mjs 가 같은 HTML 로 에디터에서 확인하는 수
+        assertEquals(14, sanitizer.countCharacters("<p>가나다</p><p>라마<br>바</p><ul><li><p>사아</p></li><li><p>자</p></li></ul><img src=\"/files/x.png\"><p>차 카</p>"));
+        assertEquals(4, sanitizer.countCharacters("<p>&lt;&amp;&nbsp; </p>"));
+        assertEquals(0, sanitizer.countCharacters("<p></p>"));
+        assertEquals(0, sanitizer.countCharacters(null));
+    }
 }

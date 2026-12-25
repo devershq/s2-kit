@@ -18,8 +18,10 @@ const resources = fileURLToPath(new URL('../../src/main/resources/META-INF/resou
 // 시험 페이지 — 맨 위 await 는 크롬 89 부터라 쓰지 않는다
 const PAGE = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/s2-kit/css/s2.editor.css">
 <div id="ed"></div><textarea id="body"><p>처음</p></textarea><span id="cnt"></span>
+<div id="ed2"></div><span id="cnt2"></span>
 <script type="module">
 import { S2Editor } from '/s2-kit/js/s2.editor.js';
+window.S2Editor = S2Editor;
 S2Editor.create({ element: '#ed', input: '#body', counter: '#cnt', maxLength: 20, placeholder: 'x',
   uploadImage: (f) => Promise.resolve('/files/' + f.name), promptLink: () => Promise.resolve('example.com') })
   .then((ed) => { window.ed = ed; window.ready = true; }, (e) => { window.failed = String(e); });
@@ -87,21 +89,49 @@ try {
     document.querySelector('.s2-editor-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     await new Promise((r) => setTimeout(r, 200));
     ed.editor.commands.insertContent('뒤 글');
-    ed.editor.commands.insertContent('12345678901234567890가나다라'); // 상한(20자)을 넘어 막힘
     return { boldPressed, html: document.querySelector('#body').value, count: document.querySelector('#cnt').textContent };
+  })()`);
+  // 상한(20자)을 넘는 글을 자르거나 버리지 않고 넘쳤다고 표시만 하는지 — 처음 내용, 지운 뒤 되돌리기, 여러 문단 붙여넣기, setHTML
+  const limit = ready && await run(`(async () => {
+    const TEN = '<p>가나다라마바사아자차</p>', cnt = document.querySelector('#cnt2'), out = {};
+    const make = (content, maxLength) => { document.querySelector('#ed2').textContent = ''; return S2Editor.create({ element: '#ed2', counter: '#cnt2', content, maxLength }); };
+    const seen = (ed) => cnt.textContent + (cnt.classList.contains('s2-editor-over') ? ' 넘침 ' : ' ') + ed.editor.state.doc.childCount + '문단';
+    const long = await make(TEN.repeat(3), 20);
+    long.focus();
+    out.opened = seen(long);
+    long.editor.commands.deleteRange({ from: 1, to: 6 });
+    out.shorter = seen(long);
+    long.editor.commands.undo();
+    out.undone = seen(long);
+    const pasted = await make('', 20), dt = new DataTransfer();
+    pasted.focus();
+    dt.setData('text/html', TEN.repeat(5));
+    document.querySelector('#ed2 .s2-editor-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    out.pasted = seen(pasted);
+    pasted.setHTML(TEN.repeat(4));
+    out.replaced = seen(pasted);
+    pasted.editor.commands.undo();
+    out.notInHistory = seen(pasted);
+    pasted.setHTML(TEN);
+    out.fits = seen(pasted);
+    const mixed = await make('<p>가나다</p><p>라마<br>바</p><ul><li><p>사아</p></li><li><p>자</p></li></ul><img src="/files/x.png"><p>차 카</p>', 0);
+    out.counted = mixed.characters(); // S2HtmlSanitizerTest 가 서버에서 같은 수인지 확인
+    return out;
   })()`);
   const expected = '<p><a rel="nofollow noopener ugc" href="https://example.com">처음<strong> 굵게</strong></a></p><img src="/files/a.png"><p>뒤 글</p>';
   const checks = {
     'editor created': ready && result && !result.failed,
     'bold toggles': result?.boldPressed === 'true',
-    'link·heading·undo·image paste·limit': result?.html === expected,
+    'link·heading·undo·image paste': result?.html === expected,
     'counter': result?.count === '9 / 20',
+    'text over the limit is kept and marked': JSON.stringify(limit) === JSON.stringify({ opened: '30 / 20 넘침 3문단', shorter: '25 / 20 넘침 3문단',
+      undone: '30 / 20 넘침 3문단', pasted: '50 / 20 넘침 5문단', replaced: '40 / 20 넘침 4문단', notInHistory: '40 / 20 넘침 4문단', fits: '10 / 20 1문단', counted: 14 }),
     'no script errors': errors.length === 0
   };
   for (const [name, pass] of Object.entries(checks)) console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}`);
   ok = Object.values(checks).every(Boolean);
   console.log(`${version}: ${ok ? 'passed' : 'FAILED'}`);
-  if (!ok) console.log(JSON.stringify({ result, errors }, null, 1));
+  if (!ok) console.log(JSON.stringify({ result, limit, errors }, null, 1));
 } finally {
   ws.close(); chrome.kill(); server.close();
   await sleep(300);

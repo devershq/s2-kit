@@ -505,6 +505,9 @@ MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // 실패 시 S2JsonExcept
 </script>
 ```
 
+`maxLength` 를 넘는 글도 에디터가 자르거나 막지 않습니다. 붙여 넣은 글이나 상한을 낮추기 전에 쓴 글을 잃지 않게, 글자 수 표시에 `s2-editor-over` 클래스(기본 빨강)만
+붙이고 줄이는 것은 쓰는 사람에게 맡깁니다. 보낸 글은 서버에서 `S2HtmlSanitizer.countCharacters` 로 확인해 거절합니다(화면에 보인 수와 같음).
+
 브라우저 검사는 우회할 수 있으므로 서버에서 HTML 을 반드시 다시 정리합니다. `S2HtmlSanitizer`(jsoup)는 에디터가 만드는 태그만 남기고,
 링크는 `http`/`https`/`mailto` 만 `rel="nofollow noopener ugc"` 를 붙여 허용하며, 사진은 지정한 주소 접두어로 시작할 때만 남깁니다.
 `S2ImageUtil.reencodeToFit` 은 올린 사진을 다시 저장해(GPS 위치 같은 EXIF 정보 제거) 크기 상한에 맞춥니다.
@@ -517,7 +520,8 @@ MyDto dto = S2JsonUtil.fromJson(json, MyDto.class);   // 실패 시 S2JsonExcept
 private static final S2HtmlSanitizer SANITIZER = S2HtmlSanitizer.editor("/files/");
 
 String safe = SANITIZER.sanitize(request.body());
-String text = SANITIZER.toPlainText(safe);                    // 검색·미리보기·길이 검사용
+String text = SANITIZER.toPlainText(safe);                    // 검색·미리보기용
+int length = SANITIZER.countCharacters(safe);                 // 에디터가 보여 준 글자 수 — maxLength 확인용
 byte[] image = S2ImageUtil.reencodeToFit(uploaded, 2048, 2048);
 byte[] photo = S2ImageUtil.sanitizeToFit(uploaded, 2048, 2048, 2 * 1024 * 1024);  // 브라우저에서 줄인 사진 — 2MB 안이면 두 번 압축하지 않음
 Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(uploaded, List.of(2048, 1440, 640), 2 * 1024 * 1024);  // 썸네일까지 여러 크기 — 사진은 한 번만 풂

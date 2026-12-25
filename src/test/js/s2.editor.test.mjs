@@ -37,6 +37,18 @@ test('isEmptyHtml ignores empty paragraphs and spaces but not images', () => {
   assert.equal(S2Editor.isEmptyHtml('<p><img src="/files/1.jpg"></p>'), false);
 });
 
+test('the counter is marked only while the text is longer than maxLength', () => {
+  const show = (count, maxLength) => {
+    const classes = new Set();
+    const counter = { classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } };
+    Object.assign(Object.create(S2Editor.prototype), { counter, maxLength, characters: () => count, getHTML: () => '' })._sync(true);
+    return [counter.textContent, ...classes];
+  };
+  assert.deepEqual(show(20, 20), ['20 / 20']);
+  assert.deepEqual(show(21, 20), ['21 / 20', 's2-editor-over']);
+  assert.deepEqual(show(21, 0), ['21']);
+});
+
 /** 에디터를 만들지 않고 올리기 동작만 보는 객체 */
 const uploader = (uploadImage) => {
   const classes = new Set();

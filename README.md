@@ -511,6 +511,10 @@ in sync with the HTML, counts characters, and uploads pasted, dropped or picked 
 </script>
 ```
 
+The editor does not cut or block text longer than `maxLength`. So that pasted text, or text written before you lowered the
+limit, is not lost, it only marks the counter with the `s2-editor-over` class (red by default) and leaves the shortening to
+the user. Check the length on the server with `S2HtmlSanitizer.countCharacters`, which returns the number the user saw.
+
 Always clean the HTML again on the server, since browser checks can be bypassed. `S2HtmlSanitizer` (jsoup) keeps only
 the tags the editor makes, allows `http`/`https`/`mailto` links with `rel="nofollow noopener ugc"`, and keeps images
 only from the given address prefixes. `S2ImageUtil.reencodeToFit` re-encodes uploaded images (dropping EXIF metadata
@@ -524,7 +528,8 @@ stored at once; it returns `null` when that is not enough (must be turned uprigh
 private static final S2HtmlSanitizer SANITIZER = S2HtmlSanitizer.editor("/files/");
 
 String safe = SANITIZER.sanitize(request.body());
-String text = SANITIZER.toPlainText(safe);                    // for search, previews, length checks
+String text = SANITIZER.toPlainText(safe);                    // for search and previews
+int length = SANITIZER.countCharacters(safe);                 // the count the editor showed — to check maxLength
 byte[] image = S2ImageUtil.reencodeToFit(uploaded, 2048, 2048);
 byte[] photo = S2ImageUtil.sanitizeToFit(uploaded, 2048, 2048, 2 * 1024 * 1024);  // shrunk in the browser — no second encode under 2 MB
 Map<Integer, byte[]> sizes = S2ImageUtil.sanitizeToFit(uploaded, List.of(2048, 1440, 640), 2 * 1024 * 1024);  // thumbnails too — decodes the photo once

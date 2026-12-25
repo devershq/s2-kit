@@ -48,9 +48,9 @@
 - `s2.pwa.js`(`S2Pwa`): "홈 화면에 추가" — 화면을 열 때 브라우저가 보내는 `beforeinstallprompt` 를 잡아 두었다가 버튼으로 설치 창을 띄움
   (`canInstall()`, `install()`, `onInstallable()`), `isStandalone()`.
 - `s2.editor.js` + `css/s2.editor.css`: Tiptap 3 기반 서식 에디터(MIT 확장만, `js/vendor/tiptap.bundle.js` 로 묶어 처음 쓸 때 불러옴).
-  도구 막대, 폼 입력칸 동기화, 글자 수 상한·표시, 버튼·붙여넣기·끌어 놓기로 사진을 콜백에 넘겨 올리기(README).
+  도구 막대, 폼 입력칸 동기화, 글자 수 표시(상한을 넘는 글은 자르거나 막지 않고 넘쳤다고 표시), 버튼·붙여넣기·끌어 놓기로 사진을 콜백에 넘겨 올리기(README).
 - `tools/editor-bundle`: ES2021 이후 문법·API 가 남으면 묶음 빌드가 실패하고(목록 `src/test/js/es-after-2020.mjs` — 배포 JS 전체의 ES2020 시험도 같이 씀), Chromium 80 에서 에디터를 실제로 돌려 봄(`verify-legacy.mjs`). `update.sh <버전|latest>` 가 Tiptap 을 올리고 모두 돌림(절차는 `tools/editor-bundle/README.ko.md`).
-- `S2HtmlSanitizer`(jsoup): 에디터 태그, 안전한 링크(`rel="nofollow noopener ugc"`), 지정한 주소 접두어의 사진만 남김. 검색·미리보기용 `toPlainText`.
+- `S2HtmlSanitizer`(jsoup): 에디터 태그, 안전한 링크(`rel="nofollow noopener ugc"`), 지정한 주소 접두어의 사진만 남김. 검색·미리보기용 `toPlainText`, 에디터와 같은 방법으로 글자 수를 세는 `countCharacters`.
 - `S2Canvas`: 링크 미리보기 카드처럼 서버가 그리는 이미지용 그리기 판 — 꽉 채운 사진, 둥근 상자, 낱말 단위 줄바꿈(한국어 낱말을 쪼개지 않음)과 말줄임표, 함께 둔 글꼴 파일 읽기, PNG 저장.
 - `S2Util.copyText(text)`: 클립보드에 복사(보안 연결은 Clipboard API, 사내망 http 처럼 못 쓰는 곳은 골라 복사하는 방식으로 대신)하고 성공 여부를 돌려줌.
 - `S2ImageUtil.reencodeToFit`: 항상 다시 저장해(GPS 위치 같은 EXIF 정보 제거) 크기 상한에 맞춤.

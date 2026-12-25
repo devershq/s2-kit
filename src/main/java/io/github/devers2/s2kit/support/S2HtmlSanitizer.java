@@ -18,11 +18,13 @@ package io.github.devers2.s2kit.support;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.TextNode;
 import org.jsoup.safety.Cleaner;
 import org.jsoup.safety.Safelist;
 
@@ -41,6 +43,7 @@ import org.jsoup.safety.Safelist;
  * S2HtmlSanitizer sanitizer = S2HtmlSanitizer.editor("/files/");
  * String safe = sanitizer.sanitize(requestHtml);   // store this
  * String text = sanitizer.toPlainText(safe);       // for search, meta description
+ * int length = sanitizer.countCharacters(safe);    // same count as the editor shows
  * }</pre>
  *
  * <p>
@@ -61,6 +64,9 @@ public final class S2HtmlSanitizer {
     public static final String LINK_REL = "nofollow noopener ugc";
 
     private static final Pattern DOT_ESCAPE = Pattern.compile("%2e", Pattern.CASE_INSENSITIVE);
+
+    /** 글자가 없어도 에디터가 1자로 세는 태그 */
+    private static final Set<String> COUNTED_AS_ONE = Set.of("br", "img", "hr");
 
     private final Safelist safelist;
     private final List<String> imageSrcPrefixes;
@@ -153,5 +159,30 @@ public final class S2HtmlSanitizer {
      */
     public String toPlainText(String html) {
         return html == null || html.isBlank() ? "" : Jsoup.parseBodyFragment(html).text();
+    }
+
+    /**
+     * Number of characters without formatting, counted as {@code s2.editor.js} counts them — for checking the editor's
+     * {@code maxLength} on the server. Line breaks, images and horizontal rules count as one each, and the breaks between
+     * paragraphs do not count. {@link #toPlainText(String)} puts a space between paragraphs, so its length is larger than the
+     * number the user sees.
+     *
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 서식을 뺀 글자 수. {@code s2.editor.js} 가 세어 보여 주는 수와 같아, 에디터의 {@code maxLength} 를 서버에서 확인할 때 쓴다.
+     * 줄바꿈·사진·가로줄은 1자로 세고 문단 사이는 세지 않는다. {@link #toPlainText(String)} 는 문단 사이에 공백을 넣으므로 그 길이는
+     * 사용자가 보는 수보다 크다.
+     *
+     * @param html HTML from the editor (null → 0) | 에디터가 만든 HTML (null 이면 0)
+     * @return Number of characters | 글자 수
+     */
+    public int countCharacters(String html) {
+        if (html == null || html.isBlank()) {
+            return 0;
+        }
+        return Jsoup.parseBodyFragment(html).body().nodeStream()
+                .mapToInt(node -> node instanceof TextNode text ? text.getWholeText().length() : COUNTED_AS_ONE.contains(node.normalName()) ? 1 : 0)
+                .sum();
     }
 }

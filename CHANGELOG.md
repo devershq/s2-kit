@@ -59,13 +59,13 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 - `s2.pwa.js` (`S2Pwa`): "add to home screen" — keeps the browser's `beforeinstallprompt` from page load so a button can
   open the install dialog later (`canInstall()`, `install()`, `onInstallable()`), `isStandalone()`.
 - `s2.editor.js` + `css/s2.editor.css`: a rich-text editor on Tiptap 3 (MIT extensions only, bundled as
-  `js/vendor/tiptap.bundle.js` and loaded on first use). Toolbar, form-field sync, character limit and counter, and
-  image upload by button, paste or drop through a callback (README).
+  `js/vendor/tiptap.bundle.js` and loaded on first use). Toolbar, form-field sync, a character counter (text over the
+  limit is marked, not cut or blocked), and image upload by button, paste or drop through a callback (README).
 - `tools/editor-bundle`: the bundle build fails on any ES2021+ syntax or API left (shared list `src/test/js/es-after-2020.mjs`,
   also used by the ES2020 test of all shipped JS) and runs the editor in Chromium 80 (`verify-legacy.mjs`). `update.sh <version|latest>` updates Tiptap
   and runs it all; the procedure is in `tools/editor-bundle/README.md`.
 - `S2HtmlSanitizer` (jsoup): keeps only editor tags, safe links (`rel="nofollow noopener ugc"`) and images from given
-  address prefixes; `toPlainText` for search and previews.
+  address prefixes; `toPlainText` for search and previews, and `countCharacters`, which counts as the editor does.
 - `S2Canvas`: a drawing surface for server-made images such as link-preview cards — cover-fit photo, rounded boxes,
   word-wrapped text (Korean words kept whole) with an ellipsis, font loading from a shipped file, PNG output.
 - `S2Util.copyText(text)`: copies to the clipboard (Clipboard API on secure origins, selection-based fallback

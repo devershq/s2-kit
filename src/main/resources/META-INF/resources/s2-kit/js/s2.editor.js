@@ -31,7 +31,7 @@
  *   element: '#body-editor',            // 에디터를 그릴 요소
  *   input: '#body',                     // HTML 을 담아 폼으로 보낼 입력칸(textarea·hidden)
  *   placeholder: '내용을 적어 주세요',
- *   maxLength: 5000,                    // 글자 수 상한(서식 제외)
+ *   maxLength: 5000,                    // 글자 수 상한(서식 제외) — 넘어도 막지 않고 counter 에 표시한다. 서버에서 반드시 다시 확인
  *   counter: '#body-count',             // "123 / 5000" 을 표시할 요소
  *   labels: { bold: '굵게', linkPrompt: '링크 주소' },  // 버튼 이름·안내(다국어는 화면이 넘김)
  *   uploadImage: async (file) => (await upload(file)).url   // 있으면 사진 버튼·붙여넣기·끌어 놓기가 켜진다
@@ -114,8 +114,9 @@ export class S2Editor {
    * @param {Object} [options.labels] - 버튼 이름·안내 문구(DEFAULT_LABELS 의 키)
    * @param {Object} [options.icons] - 버튼 모양(HTML)
    * @param {string} [options.placeholder] - 비었을 때 안내 문구
-   * @param {number} [options.maxLength] - 글자 수 상한(서식 제외, 넘는 입력은 막힌다)
-   * @param {Element|string} [options.counter] - "글자 수 / 상한" 을 표시할 요소
+   * @param {number} [options.maxLength] - 글자 수 상한(서식 제외). 넘는 글도 자르거나 막지 않고 counter 에 넘쳤다고 표시만 한다 —
+   *   줄이는 것은 쓰는 사람이, 거절은 서버가 한다(세는 법이 같은 Java {@code S2HtmlSanitizer.countCharacters})
+   * @param {Element|string} [options.counter] - "글자 수 / 상한" 을 표시할 요소. 상한을 넘으면 s2-editor-over 클래스가 붙는다
    * @param {Function} [options.uploadImage] - (file) => Promise<string 주소>. 없으면 사진 버튼을 숨기고 붙여넣은 사진도 넣지 않는다
    * @param {Function} [options.promptLink] - (현재 주소) => Promise<string|null>. 기본은 window.prompt
    * @param {Function} [options.onChange] - (S2Editor) => void, 내용이 바뀔 때마다
@@ -166,7 +167,8 @@ export class S2Editor {
         }
       }),
       Image.configure({ allowBase64: false }),
-      CharacterCount.configure({ limit: this.maxLength || null })
+      // 글자 수만 센다. limit 을 주면 상한을 넘는 글을 잃는다 — 처음 내용은 앞에서부터 지우고, 여러 문단 붙여넣기는 통째로 버리고, 넘친 글에서는 되돌리기도 막는다
+      CharacterCount
     ];
     if (opts.placeholder) extensions.push(Placeholder.configure({ placeholder: opts.placeholder }));
 
@@ -198,7 +200,7 @@ export class S2Editor {
 
   /** HTML 로 내용을 바꾼다(되돌리기 기록에 남지 않음) */
   setHTML(html) {
-    this.editor.commands.setContent(html || '', { emitUpdate: false });
+    this.editor.chain().setMeta('addToHistory', false).setContent(html || '', { emitUpdate: false }).run();
     this._sync();
   }
 
@@ -207,7 +209,7 @@ export class S2Editor {
     return this.editor.isEmpty;
   }
 
-  /** 서식을 뺀 글자 수 */
+  /** 서식을 뺀 글자 수(줄바꿈·사진·가로줄은 1자, 문단 사이는 세지 않음) */
   characters() {
     return this.editor.storage.characterCount.characters();
   }
@@ -336,7 +338,9 @@ export class S2Editor {
       if (!silent) this.input.dispatchEvent(new Event('input', { bubbles: true }));
     }
     if (this.counter) {
-      this.counter.textContent = this.maxLength ? `${this.characters()} / ${this.maxLength}` : String(this.characters());
+      const count = this.characters();
+      this.counter.textContent = this.maxLength ? `${count} / ${this.maxLength}` : String(count);
+      this.counter.classList.toggle('s2-editor-over', this.maxLength > 0 && count > this.maxLength);
     }
     if (!silent && this.onChange) this.onChange(this);
   }
