@@ -34,7 +34,7 @@ import java.util.function.Function;
  * @param items      Rows of this slice | 이 묶음의 행
  * @param nextCursor Cursor for the next slice; {@code null} when this is the last one | 다음 묶음 커서. 마지막이면 {@code null}
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  */
 public record S2KeysetPage<T>(List<T> items, String nextCursor) {
 

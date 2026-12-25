@@ -66,7 +66,7 @@ import io.github.devers2.s2kit.support.S2StreamUtil;
  * }</pre>
  *
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  * @see S2S3Options
  */
 public class S2S3FileManagerImpl implements FileManager, AutoCloseable {

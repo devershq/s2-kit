@@ -61,7 +61,7 @@ import org.springframework.core.io.support.ResourcePatternResolver;
  * {@link S2StaticResourcesConfiguration} 이 {@code s2Static} 빈으로 등록한다. 템플릿에서는 {@code ${@s2Static.base('s2-kit')}} 로 기준 주소를 읽는다.
  *
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  */
 public final class S2StaticResources {
 

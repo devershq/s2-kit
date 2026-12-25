@@ -76,7 +76,7 @@ import java.util.StringJoiner;
  * }</pre>
  *
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  */
 public final class S2Keyset {
 

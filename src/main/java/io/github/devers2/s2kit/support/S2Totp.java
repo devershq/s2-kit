@@ -52,7 +52,7 @@ import io.nayuki.qrcodegen.QrCode;
  * </ul>
  *
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  */
 public final class S2Totp {
 

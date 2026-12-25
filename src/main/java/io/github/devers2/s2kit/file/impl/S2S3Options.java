@@ -48,7 +48,7 @@ import java.util.Objects;
  * @param pathStyle Use {@code endpoint/bucket/key} addresses instead of {@code bucket.endpoint/key} (MinIO, Oracle) | {@code 버킷.주소} 대신 {@code 주소/버킷} 주소를 씀 (MinIO·Oracle)
  * @param keyPrefix Prefix put in front of every object key, e.g. {@code app/} (may be empty) | 모든 객체 키 앞에 붙일 접두어 (예: {@code app/}, 비워도 됨)
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  */
 public record S2S3Options(String endpoint, String region, String bucket, String accessKey, String secretKey, boolean pathStyle,
         String keyPrefix) {

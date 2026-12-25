@@ -83,7 +83,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * </p>
  *
  * @author devers2
- * @since 2.2.1
+ * @since 1.4.0
  */
 @Configuration(proxyBeanMethods = false)
 @Conditional(S2StaticResourcesConfiguration.OnServletWebMvc.class)
