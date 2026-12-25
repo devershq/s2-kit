@@ -70,7 +70,10 @@
   `S2RestApiUtil.get(url)`·`post`·`put`·`patch`·`delete`·`request(메서드, url)` 에 `query`·`form`·`file`·`json`·`body`·`header`·`bearer` 를 붙이고 `send()` 로 보냅니다.
   달라진 점: 4xx·5xx 를 예외 대신 응답으로 돌려주고, 리다이렉트를 따라가지 않으며, 시간 제한이 호출 전체에 걸리고, 응답 크기를 제한하고(기본 10MB), 로그에는 호스트만 남깁니다.
   Java 21 이상에서는 가상 스레드(`S2ThreadUtil`)로 처리합니다. WAR 를 재배포할 때는 `S2RestApiUtil.shutdown()` 으로 클라이언트를 놓습니다.
-- Spring 에 기대는 시험(정적 파일·애너테이션 찾기·Spring SFTP)을 Spring 6 으로 컴파일한 그대로 Spring 7 에서도 실행합니다(`spring7Test`, `check` 에 포함).
+- Spring SFTP(`SpringSftpConfig`)를 Spring 6.0 부터 쓸 수 있습니다. 전에는 Spring Integration 6.4(Spring Boot 3.4) 미만이면 `NoSuchMethodError` 로 앱이 뜨지 않았습니다.
+  6.4 미만에서는 SSH 연결 유지 확인 대신 풀이 1분마다 유휴 세션에 요청을 보내 확인합니다.
+- `S2AnnotationResolver` 에서 Spring 7 이 deprecated 로 바꾼 `org.springframework.lang` 의 `@NonNull`·`@Nullable` 을 뺐습니다(동작은 같음).
+- Spring 에 기대는 시험(정적 파일·애너테이션 찾기·Spring SFTP)을 Spring 6.2 로 컴파일한 그대로 Spring 6.0 과 7 에서도 실행합니다(`spring60Test`·`spring7Test`, `check` 에 포함).
 - `s2.editor.js`: 사진 버튼으로 고른 파일 중 사진이 하나도 없으면 조용히 끝내지 않고 `onError` 로 알림(`labels.notImage`). 사진 판정은 `S2Image.isImage`(형식이 비면 확장자).
 - `S2Util.fetch` 는 오류 응답에 `message` 가 없으면 RFC 9457 문제 응답(Spring `ProblemDetail` 등)의 `detail` 을 오류 메시지로 쓴다(전에는 JSON 전체 문자열).
 - `S2SftpFileManagerImpl`(`JschSessionFactory`) 인증: 개인키 경로가 없거나 그 파일을 키로 읽지 못하면 비밀번호, 그것도 없으면 **ssh-agent**(`SSH_AUTH_SOCK`)의 키로 접속한다.

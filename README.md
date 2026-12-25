@@ -33,6 +33,7 @@
   - S3 and S3-compatible storage (`S2S3FileManagerImpl`): add `software.amazon.awssdk:s3` and
     `software.amazon.awssdk:url-connection-client`.
   - Optional dependencies (Spring, Servlet, SFTP, etc.): add only what you use. The list is at the end of this document.
+    Spring 6.0 or later works (tested on 6.0, 6.2 and 7). Keep the version your application uses; it need not match the list.
 - **Contact:** GitHub Issues or [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com).
 
 ### 🔀 Moving from s2-support

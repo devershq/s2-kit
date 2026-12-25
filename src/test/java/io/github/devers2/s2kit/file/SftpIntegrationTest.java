@@ -132,8 +132,10 @@ class SftpIntegrationTest {
         server.stop(true);
     }
 
-    private static String knownHostsLine(PublicKey key) {
-        return "[127.0.0.1]:" + server.getPort() + " " + PublicKeyEntry.toString(key);
+    private static String knownHostsLine(PublicKey key) throws IOException {
+        // 옛 sshd(2.9 — Spring Integration 6.0)는 IP 를 이름으로 바꿔 비교하므로 이름도 함께 적는다(spring60Test)
+        var name = java.net.InetAddress.getByName("127.0.0.1").getHostName();
+        return "[127.0.0.1]:" + server.getPort() + ",[" + name + "]:" + server.getPort() + " " + PublicKeyEntry.toString(key);
     }
 
     private static ByteArrayInputStream data(String text) {
@@ -914,6 +916,22 @@ class SftpIntegrationTest {
                 sftp.deleteFile("/own", "y.txt");
             }
             awaitConnectionsAtMost(baseline);
+        }
+
+        /** Spring Integration 6.4 미만은 SshClient 를 멈추지 않아 풀이 대신 멈춘다 — 남으면 스레드가 앱을 내린 뒤에도 살아 있다 */
+        @Test
+        void closingTheContextStopsTheSshClient() throws Exception {
+            org.apache.sshd.client.SshClient client;
+            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
+                @SuppressWarnings("unchecked")
+                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<org.springframework.integration.sftp.session.SftpSession>) context
+                        .getBean("sftpSessionPool");
+                var session = pool.borrowObject();
+                client = (org.apache.sshd.client.SshClient) session.getClientInstance().getSession().getFactoryManager();
+                assertTrue(client.isStarted());
+                pool.returnObject(session);
+            }
+            assertFalse(client.isStarted());
         }
 
         @Test

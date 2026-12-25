@@ -13,6 +13,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -37,10 +38,10 @@ class S2StaticResourcesTest {
     static class App {
     }
 
-    /** 값을 Object 로 넘긴다 — String 을 받는 쪽은 Spring 7 에서 없어져, 6 으로 컴파일한 시험이 7 에서 깨진다(spring7Test) */
+    /** setProperty 를 쓰지 않는다 — 받는 타입이 버전마다 달라(6.0 은 String, 7 은 Object) 다른 버전에서 실행하면 깨진다(spring60Test·spring7Test) */
     private static MockEnvironment environment(String name, Object value) {
         MockEnvironment env = new MockEnvironment();
-        env.setProperty(name, value);
+        env.getPropertySources().addFirst(new MapPropertySource("test", Map.of(name, value)));
         return env;
     }
 

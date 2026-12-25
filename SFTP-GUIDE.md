@@ -40,6 +40,11 @@ check that 2 app servers × 64 = 128 connections fit those limits.
   it and retry temporary failures from where they stopped (section 8.4).
 - **Keep-alive:** checked every 60s; three missed replies close the connection. This also keeps firewalls and NAT from
   dropping idle connections.
+  `SpringSftpConfig` on Spring Integration below 6.4 (Spring Boot 3.4) cannot turn this on, so the pool sends a request to idle
+  connections every 60s instead.
+- **`known_hosts` on old versions:** Spring Boot 3.0 (Apache MINA SSHD 2.9) turns an IP address into its host name before comparing.
+  An entry with only the IP may not match and is refused with `Server key did not validate`; list the name too
+  (`192.0.2.10,sftp.example.com ssh-ed25519 …`).
 - **Authentication:** each new connection picks the private key file, then the password, then ssh-agent (`SSH_AUTH_SOCK`).
   A missing key path, or a key file that cannot be read as a key (missing, permissions, format, wrong passphrase; a WARN log only the first time and when the reason changes),
   moves on to the next one. With none of them, no connection is tried and that call fails at once (no retries, one WARN

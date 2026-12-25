@@ -25,6 +25,8 @@ import java.time.Duration;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import org.apache.commons.pool2.BasePooledObjectFactory;
 import org.apache.commons.pool2.PooledObject;
@@ -35,10 +37,12 @@ import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.apache.sshd.client.SshClient;
 import org.apache.sshd.core.CoreModuleProperties;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.integration.sftp.session.DefaultSftpSessionFactory;
 import org.springframework.integration.sftp.session.SftpSession;
+import org.springframework.util.ClassUtils;
 
 import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.core.S2ThreadUtil;
@@ -62,6 +66,13 @@ public class SpringSftpConfig {
     private static final int HEARTBEAT_NO_REPLY_MAX = 3;
     /* 반납되지 않은(대여 상태로 방치된) 세션 강제 회수 시간 (분). 마지막으로 전송이 진행된 때부터 잰다 */
     private static final int ABANDONED_TIMEOUT_MINUTES = 35;
+
+    /*
+     * Spring Integration 6.4 이상인지. 6.4 미만(Spring 6.0·6.1, Boot 3.0~3.3)의 DefaultSftpSessionFactory 는
+     * setSshClientConfigurer 가 없어 연결 유지 확인을 켤 수 없고, destroy() 도 없어 SshClient 를 멈추지 않는다 → 풀이 대신한다
+     */
+    private static final boolean SSH_CLIENT_CONFIGURABLE = ClassUtils.hasMethod(DefaultSftpSessionFactory.class,
+            "setSshClientConfigurer", Consumer.class);
 
     @Value("${sftp.host}")
     private String sftpHost;
@@ -166,11 +177,13 @@ public class SpringSftpConfig {
         factory.setPort(sftpPort);
         factory.setUser(sftpUser);
         factory.setTimeout(timeoutMillis); // 연결·인증이 응답 없는 서버에서 멈추지 않도록
-        factory.setSshClientConfigurer(client -> {
-            CoreModuleProperties.HEARTBEAT_INTERVAL.set(client, Duration.ofSeconds(HEARTBEAT_INTERVAL_SECONDS));
-            CoreModuleProperties.HEARTBEAT_REPLY_WAIT.set(client, Duration.ofSeconds(HEARTBEAT_REPLY_WAIT_SECONDS));
-            CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX.set(client, HEARTBEAT_NO_REPLY_MAX);
-        });
+        if (SSH_CLIENT_CONFIGURABLE) {
+            factory.setSshClientConfigurer(client -> {
+                CoreModuleProperties.HEARTBEAT_INTERVAL.set(client, Duration.ofSeconds(HEARTBEAT_INTERVAL_SECONDS));
+                CoreModuleProperties.HEARTBEAT_REPLY_WAIT.set(client, Duration.ofSeconds(HEARTBEAT_REPLY_WAIT_SECONDS));
+                CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX.set(client, HEARTBEAT_NO_REPLY_MAX);
+            });
+        }
 
         // 호스트 키 검증: known-hosts-path 가 설정되면 그 파일 기준으로 항상 검증한다(allowUnknownHosts와
         // 무관하게 우선 적용됨). known-hosts-path 가 없으면 allowUnknownHosts 값을 따르는데, 기본값(false)
@@ -223,11 +236,15 @@ public class SpringSftpConfig {
         // 에빅션 설정 (30분 이상 유휴 세션 제거, 60초 주기 검사)
         config.setTimeBetweenEvictionRuns(Duration.ofSeconds(EVICTION_RUN_INTERVAL_SECONDS));
         config.setMinEvictableIdleDuration(Duration.ofMinutes(MIN_EVICTABLE_IDLE_MINUTES));
+        if (!SSH_CLIENT_CONFIGURABLE) {
+            config.setNumTestsPerEvictionRun(-1); // 연결 유지 확인을 대신하므로 정비 때마다 유휴 세션을 모두 확인한다
+        }
         // JMX 비활성화
         config.setJmxEnabled(false);
 
         Semaphore connectPermits = new Semaphore(Math.max(1, maxConcurrentConnects), true);
         long connectWaitMillis = Math.max(0L, maxWaitMillis);
+        AtomicReference<SshClient> clientToStop = new AtomicReference<>(); // 6.4 미만에서만 채운다
         GenericObjectPool<SftpSession> pool = new GenericObjectPool<>(new BasePooledObjectFactory<SftpSession>() {
             @Override
             public SftpSession create() throws InterruptedException {
@@ -237,7 +254,12 @@ public class SpringSftpConfig {
                             + maxConcurrentConnects + "); no turn within " + connectWaitMillis + "ms");
                 }
                 try {
-                    return sessionFactory.getSession();
+                    SftpSession session = sessionFactory.getSession();
+                    if (!SSH_CLIENT_CONFIGURABLE
+                            && session.getClientInstance().getSession().getFactoryManager() instanceof SshClient client) {
+                        clientToStop.set(client);
+                    }
+                    return session;
                 } finally {
                     connectPermits.release();
                 }
@@ -252,7 +274,8 @@ public class SpringSftpConfig {
             public boolean validateObject(PooledObject<SftpSession> p) {
                 try {
                     SftpSession s = p.getObject();
-                    return s != null && s.isOpen();
+                    // 6.4 미만은 연결 유지 확인이 없으므로 서버에 실제로 물어본다(유휴 연결 유지 + 죽은 연결 찾기)
+                    return s != null && (SSH_CLIENT_CONFIGURABLE ? s.isOpen() : s.test());
                 } catch (RuntimeException e) {
                     return false;
                 }
@@ -263,13 +286,25 @@ public class SpringSftpConfig {
                 try {
                     SftpSession s = p.getObject();
                     if (s != null) {
-                        s.close();
+                        // Spring Integration 6.0 의 close() 는 SFTP 채널만 닫고 SSH 연결을 남기므로 연결도 직접 닫는다(이미 닫혔으면 그대로)
+                        try (var connection = s.getClientInstance().getSession()) {
+                            s.close();
+                        }
                     }
-                } catch (RuntimeException ignore) {
-                    logger.debug("Ignored runtime exception while closing SFTP session", ignore);
+                } catch (IOException | RuntimeException ignore) {
+                    logger.debug("Ignored exception while closing SFTP session", ignore);
                 }
             }
-        }, config);
+        }, config) {
+            @Override
+            public void close() {
+                super.close();
+                SshClient client = clientToStop.getAndSet(null);
+                if (client != null) {
+                    client.stop();
+                }
+            }
+        };
 
         // Abandoned(반환 누락) 세션 자동 회수 설정
         AbandonedConfig abandoned = new AbandonedConfig();

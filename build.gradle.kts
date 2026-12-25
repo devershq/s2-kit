@@ -427,7 +427,7 @@ tasks.withType<Test>().configureEach { maxHeapSize = "1g" }
 
 // --------------------------------------------------------------------------------------
 // 시험 실행 JDK 지정: -Ps2.testJavaVersion=17 이면 컴파일(툴체인 JDK 21, --release 17)은 그대로 두고
-// 시험만 해당 JDK 에서 실행한다 (s2-util 과 같은 방식). CI 의 Java 17 작업이 Java 17 런타임을 실제로 시험하도록 쓴다.
+// 시험만 해당 JDK 에서 실행한다 (s2-util 과 같은 방식). CI 의 Java 17·25 작업이 그 런타임을 실제로 시험하도록 쓴다.
 // --------------------------------------------------------------------------------------
 providers.gradleProperty("s2.testJavaVersion").orNull?.let { testJavaVersion ->
     tasks.withType<Test>().configureEach {
@@ -500,42 +500,54 @@ val jsTest by tasks.registering {
 }
 
 // ========================================================================
-// ⭐ [Spring 7 시험] Spring 6 으로 컴파일한 클래스를 다시 컴파일하지 않고 Spring 7 에서 실행한다.
-//   - HttpHeaders 가 Map 이 아니게 된 것처럼 "컴파일은 되는데 실행에서 깨지는" 변경은 이렇게 해야만 잡힌다.
+// ⭐ [Spring 버전별 시험] Spring 6.2 로 컴파일한 클래스를 다시 컴파일하지 않고 지원하는 가장 낮은 버전(6.0)과 Spring 7 에서 실행한다.
+//   - HttpHeaders 가 Map 이 아니게 된 것, 6.0 에 없는 메서드를 부르는 것처럼 "컴파일은 되는데 실행에서 깨지는" 문제는 이렇게 해야만 잡힌다.
 //   - Spring 에 기대는 시험만 돌린다. 새 시험을 더하면 아래 filter 에도 넣는다.
 // ========================================================================
-val spring7TestRuntime: Configuration by configurations.creating {
-    description = "Test runtime classpath with Spring 7 instead of Spring 6."
-    isCanBeConsumed = false
-    extendsFrom(configurations.testImplementation.get(), configurations.testRuntimeOnly.get())
-    attributes {
-        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
-        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
-        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
-        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+fun registerSpringTest(name: String, label: String, versions: Map<String, String>): TaskProvider<Test> {
+    val runtime = configurations.create("${name}Runtime") {
+        description = "Test runtime classpath with $label instead of the Spring version used to compile."
+        isCanBeConsumed = false
+        extendsFrom(configurations.testImplementation.get(), configurations.testRuntimeOnly.get())
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        }
+        resolutionStrategy.eachDependency {
+            versions[requested.group]?.let { useVersion(it) }
+        }
     }
-    resolutionStrategy.eachDependency {
-        when (requested.group) {
-            "org.springframework" -> useVersion(libs.versions.spring.framework.get7().get())
-            "org.springframework.integration" -> useVersion(libs.versions.spring.integration.get7().get())
+    return tasks.register<Test>(name) {
+        group = "verification"
+        description = "Runs the Spring-dependent tests, compiled against Spring 6.2, on $label."
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().output + sourceSets.main.get().output + runtime
+        useJUnitPlatform()
+        filter {
+            includeTestsMatching("io.github.devers2.s2kit.spring.*")
+            includeTestsMatching("io.github.devers2.s2kit.file.SftpIntegrationTest${'$'}Spring")
         }
     }
 }
 
-val spring7Test by tasks.registering(Test::class) {
-    group = "verification"
-    description = "Runs the Spring-dependent tests, compiled against Spring 6, on Spring 7."
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().output + sourceSets.main.get().output + spring7TestRuntime
-    useJUnitPlatform()
-    filter {
-        includeTestsMatching("io.github.devers2.s2kit.spring.*")
-        includeTestsMatching("io.github.devers2.s2kit.file.SftpIntegrationTest${'$'}Spring")
-    }
-}
+val spring60Test = registerSpringTest(
+    "spring60Test", "Spring 6.0", mapOf(
+        "org.springframework" to libs.versions.spring.framework.min.get(),
+        "org.springframework.integration" to libs.versions.spring.integration.min.get(),
+        "org.apache.sshd" to libs.versions.sshd.min.get(),
+    )
+)
+val spring7Test = registerSpringTest(
+    "spring7Test", "Spring 7", mapOf(
+        "org.springframework" to libs.versions.spring.framework.get7().get(),
+        "org.springframework.integration" to libs.versions.spring.integration.get7().get(),
+    )
+)
 
 tasks.named("check") {
-    dependsOn(jsTest, spring7Test)
+    dependsOn(jsTest, spring60Test, spring7Test)
 }
 
 // --------------------------------------------------------------------------------------

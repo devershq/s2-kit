@@ -40,8 +40,6 @@ import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.type.filter.AssignableTypeFilter;
-import org.springframework.lang.NonNull;
-import org.springframework.lang.Nullable;
 import org.springframework.util.ClassUtils;
 
 import io.github.devers2.s2util.core.S2Cache;
@@ -103,9 +101,9 @@ public final class S2AnnotationResolver {
          * @param annotationClass   스캔 대상 애노테이션
          * @param requestedPackages 이번 요청에 포함된 패키지 목록 (이미 유효성 검증됨)
          */
-        private void scanMissingPackages(@NonNull Class<?> baseClass,
-                @NonNull Class<? extends Annotation> annotationClass,
-                @NonNull String[] requestedPackages) {
+        private void scanMissingPackages(Class<?> baseClass,
+                Class<? extends Annotation> annotationClass,
+                String[] requestedPackages) {
 
             var packagesToScan = new HashSet<String>();
             for (var pkg : requestedPackages) {
@@ -146,9 +144,9 @@ public final class S2AnnotationResolver {
         /**
          * 실제 클래스패스 스캔을 수행하여 valueMap에 데이터를 적재한다.
          */
-        private void performScan(@NonNull Class<?> baseClass,
-                @NonNull Class<? extends Annotation> annotationClass,
-                @NonNull Set<String> packagesToScan) {
+        private void performScan(Class<?> baseClass,
+                Class<? extends Annotation> annotationClass,
+                Set<String> packagesToScan) {
 
             var scanner = new ClassPathScanningCandidateComponentProvider(false);
             scanner.addIncludeFilter(new AssignableTypeFilter(baseClass));
@@ -216,7 +214,7 @@ public final class S2AnnotationResolver {
          * @param scopePackages   현재 요청의 유효 패키지 범위
          * @return 필터링된 클래스 목록 (없으면 빈 리스트)
          */
-        private List<Class<?>> findClasses(@NonNull String annotationValue, @NonNull String[] scopePackages) {
+        private List<Class<?>> findClasses(String annotationValue, String[] scopePackages) {
             var refs = valueMap.get(annotationValue);
             if (refs == null) {
                 return Collections.emptyList();
@@ -284,8 +282,7 @@ public final class S2AnnotationResolver {
     }
 
     // 내부 헬퍼: fallback 패키지 결정 (baseClass 패키지 null 체크 추가)
-    @NonNull
-    private static String[] getFallbackPackages(@NonNull Class<?> baseClass) {
+    private static String[] getFallbackPackages(Class<?> baseClass) {
         Package pkg = baseClass.getPackage();
         if (pkg == null) {
             throw new IllegalArgumentException("Base class '" + baseClass.getSimpleName()
@@ -296,10 +293,10 @@ public final class S2AnnotationResolver {
 
     // 내부 공통 로직: 캐시 조회, 증분 스캔, 범위 필터링을 수행한다.
     private static <T, A extends Annotation> List<Class<?>> resolveInternal(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
-            @NonNull String[] packagesToScan) {
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
+            String[] packagesToScan) {
 
         AnnotationScopeCache scopeCache = FACTORY_CACHE
                 .computeIfAbsent(baseClass, k -> Collections.synchronizedMap(new WeakHashMap<>()))
@@ -336,11 +333,10 @@ public final class S2AnnotationResolver {
      *         }
      * }</pre>
      */
-    @Nullable
     public static <T, A extends Annotation> Class<? extends T> resolveType(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue) {
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue) {
         return resolveType(baseClass, annotationClass, annotationValue, false);
     }
 
@@ -366,11 +362,10 @@ public final class S2AnnotationResolver {
      *         BaseEntity.class, DiscriminatorValue.class, "TYPE_B", true);
      * }</pre>
      */
-    @Nullable
     public static <T, A extends Annotation> Class<? extends T> resolveType(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
             boolean ignoreClassLoader) {
 
         String[] packagesToScan = getFallbackPackages(baseClass);
@@ -406,11 +401,10 @@ public final class S2AnnotationResolver {
      *         }
      * }</pre>
      */
-    @Nullable
     public static <T, A extends Annotation> Class<? extends T> resolveType(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
             String... scanPackages) {
         return resolveType(baseClass, annotationClass, annotationValue, false, scanPackages);
     }
@@ -438,11 +432,10 @@ public final class S2AnnotationResolver {
      *     BaseEntity.class, DiscriminatorValue.class, "TYPE_B", true, "com.my.pkg");
      * }</pre>
      */
-    @Nullable
     public static <T, A extends Annotation> Class<? extends T> resolveType(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
             boolean ignoreClassLoader,
             String... scanPackages) {
 
@@ -476,10 +469,9 @@ public final class S2AnnotationResolver {
      *     ModuleConfig.class, "PAYMENT_GATEWAY", "com.my.config.module");
      * }</pre>
      */
-    @Nullable
     public static <A extends Annotation> Class<?> resolveType(
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<A> annotationClass,
+            String annotationValue,
             String... scanPackages) {
 
         String[] packagesToScan = validatePackages(scanPackages);
@@ -512,9 +504,9 @@ public final class S2AnnotationResolver {
      * }</pre>
      */
     public static <T, A extends Annotation> List<Class<? extends T>> resolveTypes(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue) {
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue) {
         return resolveTypes(baseClass, annotationClass, annotationValue, false);
     }
 
@@ -540,9 +532,9 @@ public final class S2AnnotationResolver {
      * }</pre>
      */
     public static <T, A extends Annotation> List<Class<? extends T>> resolveTypes(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
             boolean ignoreClassLoader) {
 
         String[] packagesToScan = getFallbackPackages(baseClass);
@@ -581,9 +573,9 @@ public final class S2AnnotationResolver {
      * }</pre>
      */
     public static <T, A extends Annotation> List<Class<? extends T>> resolveTypes(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
             String... scanPackages) {
         return resolveTypes(baseClass, annotationClass, annotationValue, false, scanPackages);
     }
@@ -611,9 +603,9 @@ public final class S2AnnotationResolver {
      * }</pre>
      */
     public static <T, A extends Annotation> List<Class<? extends T>> resolveTypes(
-            @NonNull Class<T> baseClass,
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<T> baseClass,
+            Class<A> annotationClass,
+            String annotationValue,
             boolean ignoreClassLoader,
             String... scanPackages) {
 
@@ -656,8 +648,8 @@ public final class S2AnnotationResolver {
      * }</pre>
      */
     public static <A extends Annotation> List<Class<?>> resolveTypes(
-            @NonNull Class<A> annotationClass,
-            @NonNull String annotationValue,
+            Class<A> annotationClass,
+            String annotationValue,
             String... scanPackages) {
 
         String[] packagesToScan = validatePackages(scanPackages);
@@ -734,10 +726,9 @@ public final class S2AnnotationResolver {
      * @param annotationType 찾고자 하는 애노테이션의 {@code Class} 객체 (null이 아니어야 함)
      * @return 발견된 애노테이션 객체. 클래스 계층 구조에서 애노테이션을 찾지 못한 경우 {@code null}.
      */
-    @Nullable
     public static <T extends Annotation> T resolveAnnotation(
-            @NonNull Class<?> clazz,
-            @NonNull Class<T> annotationType) {
+            Class<?> clazz,
+            Class<T> annotationType) {
         // AnnotationUtils.findAnnotation은 상속 관계까지 뒤져서 실제 붙어있는 '애노테이션 객체'를 찾아준다.
         return AnnotationUtils.findAnnotation(clazz, annotationType);
     }
@@ -757,10 +748,9 @@ public final class S2AnnotationResolver {
      * @param annotationType 찾고자 하는 애노테이션의 {@code Class} 객체
      * @return 애노테이션의 {@code value()} 값. 애노테이션이나 값이 없으면 {@code null}을 반환.
      */
-    @Nullable
     public static <T extends Annotation> String resolveValue(
-            @NonNull Class<?> clazz,
-            @NonNull Class<T> annotationType) {
+            Class<?> clazz,
+            Class<T> annotationType) {
 
         ValueKey key = new ValueKey(clazz, annotationType, String.class);
 
@@ -805,11 +795,10 @@ public final class S2AnnotationResolver {
      * @return 지정된 자료형으로 변환된 애노테이션의 {@code value()} 값. 변환 실패 시 {@code null}
      * @throws ClassCastException 형변환이 불가능한 경우 (로그 기록 후 null 반환)
      */
-    @Nullable
     public static <T extends Annotation, R> R resolveValue(
-            @NonNull Class<?> clazz,
-            @NonNull Class<T> annotationType,
-            @NonNull Class<R> returnType) {
+            Class<?> clazz,
+            Class<T> annotationType,
+            Class<R> returnType) {
 
         ValueKey key = new ValueKey(clazz, annotationType, returnType);
 

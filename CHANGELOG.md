@@ -90,7 +90,10 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
   `form`, `file`, `json`, `body`, `header`, `bearer`, then `send()`. Differences: 4xx and 5xx are returned instead of thrown,
   redirects are not followed, the timeout covers the whole call, the response size is limited (10 MB by default), and logs contain the host only.
   On Java 21+ the client runs on virtual threads (`S2ThreadUtil`). `S2RestApiUtil.shutdown()` releases the client when a WAR is redeployed.
-- The Spring-dependent tests (static resources, annotation resolver, Spring SFTP) also run on Spring 7, compiled against Spring 6 (`spring7Test`, part of `check`).
+- Spring SFTP (`SpringSftpConfig`) works from Spring 6.0. Before, the application failed to start with `NoSuchMethodError` on Spring Integration below 6.4 (Spring Boot 3.4).
+  Below 6.4 the pool sends a request to idle sessions every minute instead of the SSH keep-alive check.
+- `S2AnnotationResolver` no longer uses `@NonNull`/`@Nullable` of `org.springframework.lang`, which Spring 7 deprecated (same behavior).
+- The Spring-dependent tests (static resources, annotation resolver, Spring SFTP), compiled against Spring 6.2, also run on Spring 6.0 and 7 (`spring60Test`, `spring7Test`, part of `check`).
 - `S2SftpFileManagerImpl` (`JschSessionFactory`) authentication: with no private key path, or a key file that cannot be
   read as a key, it uses the password, and without one the keys in **ssh-agent** (`SSH_AUTH_SOCK`). The WARN about an
   unusable key file is logged only the first time and when the reason changes (not on every new connection). With none of them no

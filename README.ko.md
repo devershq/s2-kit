@@ -32,6 +32,7 @@
   - S3·S3 호환 저장소(`S2S3FileManagerImpl`): `software.amazon.awssdk:s3` 와 `software.amazon.awssdk:url-connection-client` 를
     추가합니다.
   - 선택 의존성(Spring, 서블릿, SFTP 등): 쓰는 기능만 추가합니다. 목록은 이 문서 맨 아래에 있습니다.
+    Spring 은 6.0 이상이면 됩니다(6.0·6.2·7 에서 시험). 앱이 쓰는 버전을 그대로 쓰면 되고, 목록의 버전에 맞출 필요는 없습니다.
 - **문의:** GitHub Issues 또는 [eseungsu.dev@gmail.com](mailto:eseungsu.dev@gmail.com).
 
 ### 🔀 s2-support 에서 옮기기
