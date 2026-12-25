@@ -127,6 +127,9 @@
 - `S2ImageUtil.convertImage`: 형식을 지정해도 원본 형식으로 먼저 저장해 `.jfif` 를 바꾸지 못하던 문제, 16비트 회색 이미지를 JPEG 로 저장하지 못하던 문제.
 - `S2PdfUtil.pdfToImage`: 아주 큰 쪽에서 메모리가 부족하던 문제 — 1억 픽셀을 넘지 않게 해상도를 낮춘다(WARN 로그).
 - `S2Canvas.drawCover`: 이미지를 풀기 전에 크기부터 검사한다(작은 파일이 메모리를 수백 MB 쓰게 할 수 있었음).
+- `S2ImageUtil`·`S2PdfUtil`·`S2Canvas`: 백 바이트쯤 되는 TIFF·BMP 하나로 서버 메모리가 바닥나던 문제. 그림 크기에 비해 메모리나 시간을 터무니없이 많이 쓰게 하는 파일은 풀기 전에 "읽을 수 없는 이미지"로 거절한다 —
+  그림보다 훨씬 큰 타일이나 JPEG 가 든 TIFF, JPEG·PNG 를 담은 BMP 등. 보통 스캔·사진 파일은 그대로 읽는다. 크기가 적혀 있지 않은 TIFF, 표본이 17~31·33~63비트인 TIFF, 풀면 800MB(화소당 32바이트)를 넘는 TIFF 도 거절한다.
+- 깨진 이미지에서 배열 범위 오류 같은 예외가 그대로 나가던 문제 — "읽을 수 없는 이미지" 오류로 끝난다.
 - `S2HtmlSanitizer`: 허용한 접두어로 시작하지만 다른 곳으로 읽히는 사진 주소(`/files/../`, `/\evil.com`, 탭·줄바꿈이 든 주소)를 지운다.
 - `S2Util.fetch`: 쿼리 문자열로 준 POST·PUT·PATCH 매개변수를 폼으로(`dataType` 이 `JSON` 이면 JSON 으로) 보낸다(전에는 `text/plain`). 해시가 있는 URL 의 매개변수를 해시 앞에 넣고, 주지 않은 `headers` 에 대한 경고를 없앴다.
 - `S2Util.fetch` 새 옵션 `ignoreStatus`: 응답의 `status` 가 업무 데이터일 때(`{ status: 'ACTIVE' }`) 실패로 처리하지 않게 한다. 기본 동작은 그대로다. `ignoreStatus` 는 예약된 이름이 되어 데이터로 전송되지 않는다.

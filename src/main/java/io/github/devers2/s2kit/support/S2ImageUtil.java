@@ -571,7 +571,7 @@ public class S2ImageUtil {
         return 0;
     }
 
-    private static long readInt(byte[] b, int at, int size, boolean little) {
+    static long readInt(byte[] b, int at, int size, boolean little) {
         long value = 0;
         for (int i = 0; i < size; i++) {
             var octet = b[at + (little ? size - 1 - i : i)] & 0xFF;
@@ -694,6 +694,7 @@ public class S2ImageUtil {
     /** Reads the declared size first and refuses huge images before decoding | 선언된 크기를 먼저 읽어 거대한 이미지는 디코딩 전에 거부 */
     private static <T> T withReader(byte[] image, ReaderTask<T> task) throws IOException {
         try (var imageInput = new BytesInput(image)) {
+            S2ImageGuard.check(image);
             var readers = ImageIO.getImageReaders(imageInput);
             if (!readers.hasNext()) {
                 throw new S2LocalizedIOException("Cannot read the image (unsupported format or damaged file, " + image.length
@@ -713,7 +714,17 @@ public class S2ImageUtil {
             } finally {
                 reader.dispose();
             }
+        } catch (RuntimeException e) {
+            throw damaged(e);
         }
+    }
+
+    /** 깨진 파일이면 ImageIO 가 IOException 대신 배열 범위 같은 예외를 그대로 던지기도 한다 */
+    static IOException damaged(RuntimeException e) {
+        if (e instanceof S2RuntimeException) {
+            throw e;
+        }
+        return new S2LocalizedIOException("Cannot read the image (damaged file): " + e, e, S2KitMessages.key("s2kit.image.unreadable"));
     }
 
     /** 메모리의 파일 내용을 그대로 읽는다. {@link ImageIO#createImageInputStream}은 되감기용으로 임시 파일이나 메모리에 한 번 더 복사한다 */

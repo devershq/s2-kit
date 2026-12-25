@@ -150,6 +150,9 @@ The version number now follows s2-util, which it is used with (2.3.0 comes after
 - `S2ImageUtil.convertImage`: the source format was written first even when a target was given, so `.jfif` could not be converted; 16-bit gray images could not be saved as JPEG.
 - `S2PdfUtil.pdfToImage`: very large pages ran out of memory — the resolution is lowered to stay within 100 million pixels (WARN log).
 - `S2Canvas.drawCover`: the size is checked before decoding (a small file could use hundreds of MB).
+- `S2ImageUtil`, `S2PdfUtil`, `S2Canvas`: a single TIFF or BMP of about a hundred bytes could use up the server's memory. Files that need absurdly more memory or time than their image size are now refused as unreadable before decoding —
+  a TIFF with tiles or an embedded JPEG much larger than the image, a BMP holding a JPEG or PNG, and so on. Ordinary scans and photos are read as before. A TIFF without an image size, with 17–31 or 33–63 bits per sample, or needing more than 800 MB (32 bytes per pixel) is refused too.
+- Damaged images could end with a raw exception such as an array index error; they now end with the "unreadable image" error.
 - `S2HtmlSanitizer`: removes image addresses that start with an allowed prefix but resolve elsewhere (`/files/../`, `/\evil.com`, addresses with tabs or line breaks).
 - `S2Util.fetch`: POST/PUT/PATCH parameters given as a query string are sent as a form (as JSON when `dataType` is `JSON`) instead of `text/plain`; parameters go before the hash of the URL; no more warning about `headers` that were not given.
 - `S2Util.fetch` new option `ignoreStatus`: does not treat a response as failed when its `status` is business data (`{ status: 'ACTIVE' }`). The default is unchanged. `ignoreStatus` is now a reserved name and is not sent as data.

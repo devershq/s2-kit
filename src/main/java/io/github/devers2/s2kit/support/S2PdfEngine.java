@@ -2207,6 +2207,7 @@ final class S2PdfEngine {
 
     static <T> T withImageReader(byte[] bytes, ReaderAction<T> action) throws IOException {
         try (var input = new S2ImageUtil.BytesInput(bytes)) {
+            S2ImageGuard.check(bytes);
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) {
                 throw new S2LocalizedIOException(isWebp(bytes)
@@ -2221,6 +2222,8 @@ final class S2PdfEngine {
             } finally {
                 reader.dispose();
             }
+        } catch (RuntimeException e) {
+            throw S2ImageUtil.damaged(e);
         }
     }
 
