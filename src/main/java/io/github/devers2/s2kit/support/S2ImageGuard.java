@@ -150,12 +150,15 @@ final class S2ImageGuard {
             return; // 어느 형식이든 머리글도 다 들어가지 않는다
         }
         var signature = S2ImageUtil.readInt(data, 0, 4, false);
-        if (signature >> 8 == 0xFFD8FF) {
+        if (signature >> 16 == 0xFFD8) { // JDK 도 두 바이트만 본다. 그 뒤에 찌꺼기가 끼어 있어도 푼다
             var jpeg = new S2ImageGuard(data);
             // 머리글을 못 따라가면 가장 큰 그림으로 본다. 정상 파일은 그래도 겹 수가 넘지 않는다
             var pixels = jpeg.findImageData(0, data.length, 0xFFFF, 0xFFFF, false) < 0 ? S2ImageUtil.MAX_PIXELS
                     : jpeg.number(jpeg.frame + 5, 2) * jpeg.number(jpeg.frame + 7, 2);
             jpeg.addScans(0, data.length, Math.min(pixels, S2ImageUtil.MAX_PIXELS)); // 화소가 더 많은 그림은 부른 쪽이 거절한다
+            if (jpeg.scanned == 0) {
+                throw refused("the JPEG has no image"); // 이런 JPEG 뒤에 다른 JPEG 를 이어 붙이면 JDK 는 그것을 푼다
+            }
         } else if (signature >> 16 == 0x424D) { // BM
             // 14: 머리글 크기(12 는 압축이 없는 옛 형식), 30: 압축 방식(4 는 JPEG, 5 는 PNG 를 담음)
             var compression = S2ImageUtil.readInt(data, 30, 4, true);
@@ -372,8 +375,8 @@ final class S2ImageGuard {
             if (marker == 0xDA) {
                 return frame >= 0 ? at : -1;
             }
-            if (marker < 0xC0 || marker >= 0xD0 && marker <= 0xD9) {
-                return -1; // 길이가 없는 표시. 머리글에는 나오지 않는다
+            if (!S2ImageShrinker.hasLength(marker)) {
+                return -1; // 머리글에는 나오지 않는다
             }
             if (marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
                 if (frame >= 0 || next < at + 9 || number(at + 5, 2, false) > maxHeight || number(at + 7, 2, false) > maxWidth) {

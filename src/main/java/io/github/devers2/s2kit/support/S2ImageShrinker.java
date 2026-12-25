@@ -236,17 +236,22 @@ final class S2ImageShrinker extends WritableRaster {
         int scans = 0;
         int at = from;
         while (at + 3 < to) {
-            int marker = jpeg[at + 1] & 0xFF;
-            if ((jpeg[at] & 0xFF) != 0xFF || marker <= 1 || marker == 0xFF || marker >= 0xD0 && marker <= 0xD8) {
-                at++; // 압축된 그림 데이터이거나 길이가 없는 표시
-            } else if (marker == 0xD9) {
+            int marker = (jpeg[at] & 0xFF) == 0xFF ? jpeg[at + 1] & 0xFF : 0;
+            if (marker == 0xD9) {
                 break;
-            } else {
+            } else if (hasLength(marker)) {
                 scans += marker == 0xDA ? 1 : 0;
                 at += 2 + ((jpeg[at + 2] & 0xFF) << 8 | jpeg[at + 3] & 0xFF);
+            } else {
+                at++; // 압축된 그림 데이터이거나 길이가 없는 표시
             }
         }
         return scans;
+    }
+
+    /** JPEG 표시 뒤에 길이가 적혀 있는지. libjpeg 은 모르는 표시(FF02, FFF0 등)를 만나면 길이를 읽지 않고 바로 뒤부터 이어 읽는다 */
+    static boolean hasLength(int marker) {
+        return marker >= 0xC0 && marker <= 0xCF || marker >= 0xDA && marker <= 0xDD || marker >= 0xE0 && marker <= 0xEF || marker == 0xFE;
     }
 
     private static boolean isDirect(ColorModel colorModel) {

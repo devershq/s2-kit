@@ -59,7 +59,7 @@ final class S2PdfImages {
 
     /** 이보다 넓다고 적힌 그림은 정상이 아니다(한 줄을 담는 버퍼가 너무 커지지 않게) */
     private static final int MAX_WIDTH = 100_000;
-    private static final List<String> UNTIL_JPEG = List.of(COSName.DCT_DECODE.getName());
+    private static final List<String> UNTIL_JPEG = List.of(COSName.DCT_DECODE.getName(), COSName.DCT_DECODE_ABBREVIATION.getName());
     /** 다 줄이기 전에 먼저 줄여 볼 곳의 수 */
     private static final int SAMPLES = 8;
 
@@ -144,24 +144,20 @@ final class S2PdfImages {
         var normal = colors.getDefaultDecode(8);
         var decode = image.getDecode() == null ? normal : image.getDecode().toFloatArray();
         var inverted = isInverted(decode, normal) && !(colors instanceof PDIndexed);
+        var jpeg = readJpeg(image);
         if (image.getBitsPerComponent() == 8 && (bands == 1 || bands == 3 || bands == 4) && sourceWidth <= MAX_WIDTH
                 && S2ImageShrinker.isSuitable(sourceWidth, sourceHeight)
                 && (inverted || Arrays.equals(decode, normal))) {
-            var jpeg = image.getStream().getFilters().contains(COSName.DCT_DECODE);
-            if (jpeg && bands != 4 && !(colors instanceof PDIndexed)) {
-                byte[] bytes;
-                try (var input = image.createInputStream(UNTIL_JPEG)) {
-                    bytes = input.readAllBytes();
-                }
-                if (S2ImageUtil.isCompactJpeg(bytes, (double) sourceWidth / width)) {
+            if (jpeg != null && bands != 4 && !(colors instanceof PDIndexed)) {
+                if (S2ImageUtil.isCompactJpeg(jpeg, (double) sourceWidth / width)) {
                     return null;
                 }
-                var shrunk = readShrunkJpeg(image, bytes, width, height);
+                var shrunk = readShrunkJpeg(image, jpeg, width, height);
                 if (shrunk != null) {
                     return convertColors(shrunk, colors, inverted);
                 }
             }
-            if (!jpeg || detailed) { // JPEG 은 여기서 PDFBox 가 통째로 푼다
+            if (jpeg == null || detailed) { // JPEG 은 여기서 PDFBox 가 통째로 푼다
                 return readShrunkLines(image, width, height, inverted);
             }
         }
@@ -172,6 +168,21 @@ final class S2PdfImages {
             step *= 2;
         }
         return S2ImageUtil.scaleToFit(image.getImage(null, step), width, height);
+    }
+
+    /** JPEG 으로 넣은 그림이면 그 파일 내용. 색이나 크기에 따라 PDFBox 가 바로 풀기도 하므로 {@link S2ImageGuard}를 먼저 거친다 */
+    private static byte[] readJpeg(PDImageXObject image) throws IOException {
+        if (image.getStream().getFilters().stream().noneMatch(filter -> UNTIL_JPEG.contains(filter.getName()))) {
+            return null;
+        }
+        try (var input = image.createInputStream(UNTIL_JPEG)) {
+            var jpeg = input.readAllBytes();
+            if (jpeg.length > 0 && jpeg[0] == '\n') { // PDFBox 도 앞에 붙은 줄바꿈 하나는 건너뛴다
+                jpeg = Arrays.copyOfRange(jpeg, 1, jpeg.length);
+            }
+            S2ImageGuard.check(jpeg);
+            return jpeg;
+        }
     }
 
     /** 값을 뒤집어 저장한 그림인지 (포토샵에서 만든 CMYK JPEG 등). 이때는 샘플마다 가장 작은 값과 큰 값이 서로 바뀌어 적혀 있다 */

@@ -149,7 +149,7 @@ class S2ImageGuardTest {
     }
 
     /** 빈 겹(scan)을 되풀이한 JPEG. 겹 하나는 10바이트다 */
-    private static byte[] layered(int width, int height, int scans) throws IOException {
+    static byte[] layered(int width, int height, int scans) throws IOException {
         var jpeg = claim(jpeg(picture(16, 16, BufferedImage.TYPE_INT_RGB), false), 0xC0, width, height);
         var out = buffer(segment(jpeg, 0xDA) + 10 * scans + 2).put(jpeg, 0, segment(jpeg, 0xDA));
         for (int i = 0; i < scans; i++) {
@@ -232,6 +232,14 @@ class S2ImageGuardTest {
         all.put("빈 겹이 50만 개인 작은 JPEG", layered(16, 16, 500_000));
         var layers = layered(4000, 4000, 300);
         var top = segment(layers, 0xDA);
+        // JDK 는 앞의 두 바이트만 보고 JPEG 로 알고 찌꺼기는 건너뛴다. 그림이 없는 JPEG 가 앞에 있으면 그다음 것을 푼다
+        all.put("JPEG 의 시작 표시 뒤에 찌꺼기를 끼움", join(new byte[] { -1, -40, 0 }, Arrays.copyOfRange(layers, 2, layers.length)));
+        all.put("그림이 없는 JPEG 뒤에 이어 붙임", join(new byte[] { -1, -40, -1, -39 }, layers));
+        // JDK 는 모르는 표시를 만나면 그 2바이트만 버린다. 길이가 적힌 조각으로 보고 건너뛰면 그 뒤를 못 본다
+        all.put("모르는 표시 뒤에 겹을 숨김", join(Arrays.copyOf(layers, top + 10), new byte[] { -1, 2 }, Arrays.copyOfRange(layers, top + 10, layers.length)));
+        var unknown = buffer(6).order(ByteOrder.BIG_ENDIAN).putInt(0xFFD8FFF0).putShort((short) huge.length).array();
+        var inside = join(unknown, Arrays.copyOfRange(huge, 2, huge.length), Arrays.copyOfRange(small, 2, small.length));
+        all.put("TIFF 에 든 JPEG 의 모르는 표시 뒤에 큰 그림을 숨김", tiff(inside, with(jpegTiff(7, 16, 16), longs(273, 8), longs(278, 16), longs(279, inside.length))));
         all.put("TIFF 에 든 JPEG 의 겹이 많음", tiff(layers, with(jpegTiff(7, 4000, 4000), longs(273, 8), longs(278, 4000), longs(279, layers.length))));
         all.put("옛 방식 조각의 겹이 많음", tiff(layers, with(jpegTiff(6, 4000, 4000), longs(273, 8 + top), longs(278, 4000), longs(279, layers.length - top),
                 longs(513, 8), longs(514, top))));

@@ -388,6 +388,34 @@ class S2PdfImagesTest {
         assertEquals(0xC0, stored & 0xFF, 3);
     }
 
+    // 색이 CMYK 이거나 필터 이름을 줄여 적은 JPEG 은 PDFBox 가 바로 푼다. 그 전에 몇 초씩 붙드는 파일인지 본다
+    @Test
+    void jpegsWithTooManyScansAreNotDecoded() throws IOException {
+        var jpeg = write(noisy(letters(0x000000), 16), "jpg");
+        try (var document = new PDDocument()) {
+            assertNotNull(S2PdfImages.readShrunk(jpeg(document, COSName.DCT_DECODE, PDDeviceRGB.INSTANCE, 1240, 1754, afterNewline(jpeg)), 620, 877));
+            var layers = S2ImageGuardTest.layered(4000, 4000, 200);
+            for (var picture : List.of(jpeg(document, COSName.DCT_DECODE, PDDeviceCMYK.INSTANCE, 4000, 4000, layers),
+                    jpeg(document, COSName.DCT_DECODE_ABBREVIATION, PDDeviceRGB.INSTANCE, 4000, 4000, layers),
+                    jpeg(document, COSName.DCT_DECODE, PDDeviceCMYK.INSTANCE, 4000, 4000, afterNewline(layers)))) {
+                assertThrows(S2LocalizedIOException.class, () -> S2PdfImages.readShrunk(picture, 1000, 1000));
+            }
+        }
+    }
+
+    private static PDImageXObject jpeg(PDDocument document, COSName filter, PDColorSpace colors, int width, int height, byte[] file)
+            throws IOException {
+        return new PDImageXObject(document, new ByteArrayInputStream(file), filter, width, height, 8, colors);
+    }
+
+    /** PDFBox 는 JPEG 앞에 붙은 줄바꿈 하나를 건너뛴다 */
+    private static byte[] afterNewline(byte[] jpeg) {
+        var file = new byte[jpeg.length + 1];
+        file[0] = '\n';
+        System.arraycopy(jpeg, 0, file, 1, jpeg.length);
+        return file;
+    }
+
     @Test
     void damagedPicturesAreLeftAsTheyAre() throws IOException {
         var samples = new byte[1240 * 1754 * 3];
