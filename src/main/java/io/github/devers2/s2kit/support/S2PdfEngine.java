@@ -62,7 +62,6 @@ import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.rendering.ImageType;
-import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.util.Matrix;
 import io.nayuki.qrcodegen.QrCode;
 import io.github.devers2.s2kit.S2KitMessages;
@@ -477,7 +476,7 @@ final class S2PdfEngine {
             }
             dpi = limited;
         }
-        return new PDFRenderer(document).renderImageWithDPI(pageNo - 1, dpi, ImageType.RGB);
+        return S2PdfDrawer.renderer(document).renderImageWithDPI(pageNo - 1, dpi, ImageType.RGB);
     }
 
     /**

@@ -337,6 +337,9 @@ public class S2PdfUtil {
      * PDF_PAGES.submit(() -> S2PdfUtil.pdfToImage(pdf, 1, image, 150, "png")).get();
      * }</pre>
      *
+     * A picture in the page that would need far too much memory or time (a small file claiming a huge size, a JPEG with hundreds of scans) is
+     * left out with a warning in the log. A PDF can also be made slow or large in other ways, such as endless drawing commands, which are not
+     * limited here: for PDF files from strangers, run this in a separate process with a time and memory limit.
      * <p>
      * <b>[한국어 설명]</b>
      * </p>
@@ -345,6 +348,9 @@ public class S2PdfUtil {
      * <b>주의 — 메모리와 동시 호출.</b> A4 한 쪽을 300dpi 로 그리는 데 힙이 40MB 쯤, 쪽이 컬러 스캔이면 150MB 쯤 든다(그림은 저장된 크기로 풀리므로 이때는
      * {@code dpi} 를 낮춰도 별로 줄지 않음). 더 큰 쪽은 넓이만큼 더 든다. 동시에 그리는 수를 여기서 제한하지 않으며, 메모리가 모자라면
      * {@link OutOfMemoryError}가 나가 다른 요청까지 실패할 수 있다. 여러 사용자가 부를 수 있는 곳이면 부르는 쪽에서 위 예제처럼 동시 수를 제한한다.
+     * <p>
+     * 메모리나 시간을 터무니없이 많이 쓰게 하는 그림(크기를 크게 속인 작은 파일, 겹이 수백 개인 JPEG 등)은 로그에 경고를 남기고 뺀다. 그림 말고도 끝없는
+     * 그리기 명령처럼 PDF 를 느리거나 크게 만드는 길이 있고 그것은 막지 않으므로, 모르는 사람이 올린 PDF 는 시간과 메모리를 제한한 별도 프로세스에서 바꾼다.
      *
      * @param pdfFile     PDF 파일
      * @param pageNo      변환할 페이지 번호

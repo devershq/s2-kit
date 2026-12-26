@@ -130,7 +130,7 @@
 - `S2ImageUtil`·`S2PdfUtil`·`S2Canvas`: 백 바이트쯤 되는 TIFF·BMP 하나로 서버 메모리가 바닥나던 문제. 그림 크기에 비해 메모리나 시간을 터무니없이 많이 쓰게 하는 파일은 풀기 전에 "읽을 수 없는 이미지"로 거절한다 —
   그림보다 훨씬 큰 타일이나 JPEG 가 든 TIFF, JPEG·PNG 를 담은 BMP 등. 보통 스캔·사진 파일은 그대로 읽는다. 크기가 적혀 있지 않은 TIFF, 표본이 17~31·33~63비트인 TIFF, 풀면 800MB(화소당 32바이트)를 넘는 TIFF 도 거절한다.
 - `S2ImageUtil`·`S2PdfUtil`·`S2Canvas`: 빈 겹(scan)을 되풀이해 담은 1KB 짜리 JPEG 하나가 CPU 를 15초쯤 붙들던 문제(겹을 더 넣을수록 길어짐). 겹이 100개를 넘거나 화소 수 × 겹 수가 20억을 넘는 JPEG 는 풀기 전에 거절한다 —
-  보통 점진식 JPEG 는 10겹, 많아야 18겹이다. TIFF 안에 든 JPEG 도 같다. PDF 의 그림을 줄일 때(`shrinkPdfImages`)는 그런 JPEG 만 그대로 둔다.
+  보통 점진식 JPEG 는 10겹, 많아야 18겹이다. TIFF 안에 든 JPEG 도 같다. PDF 의 그림을 줄일 때(`shrinkPdfImages`)는 그런 JPEG 만 그대로 두고, 쪽을 이미지로 바꿀 때(`pdfToImage`)는 그런 JPEG 와 크기를 크게 속인 그림만 빼고 그린다.
 - 깨진 이미지에서 배열 범위 오류 같은 예외가 그대로 나가던 문제 — "읽을 수 없는 이미지" 오류로 끝난다.
 - `S2HtmlSanitizer`: 허용한 접두어로 시작하지만 다른 곳으로 읽히는 사진 주소(`/files/../`, `/\evil.com`, 탭·줄바꿈이 든 주소)를 지운다.
 - `S2Util.fetch`: 쿼리 문자열로 준 POST·PUT·PATCH 매개변수를 폼으로(`dataType` 이 `JSON` 이면 JSON 으로) 보낸다(전에는 `text/plain`). 해시가 있는 URL 의 매개변수를 해시 앞에 넣고, 주지 않은 `headers` 에 대한 경고를 없앴다.

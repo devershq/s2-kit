@@ -48,6 +48,8 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDIndexed;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
+import io.github.devers2.s2kit.S2KitMessages;
+
 /**
  * Pictures going into and coming out of a PDF, where PDFBox alone would change the colors or use much memory
  * <p>
@@ -167,21 +169,52 @@ final class S2PdfImages {
                 && Math.min(sourceWidth / width, sourceHeight / height) >= step * 2) {
             step *= 2;
         }
+        requireSize(sourceWidth / step, sourceHeight / step, bands + 4);
         return S2ImageUtil.scaleToFit(image.getImage(null, step), width, height);
     }
 
-    /** JPEG 으로 넣은 그림이면 그 파일 내용. 색이나 크기에 따라 PDFBox 가 바로 풀기도 하므로 {@link S2ImageGuard}를 먼저 거친다 */
-    private static byte[] readJpeg(PDImageXObject image) throws IOException {
-        if (image.getStream().getFilters().stream().noneMatch(filter -> UNTIL_JPEG.contains(filter.getName()))) {
+    /** JPEG 으로 넣은 그림이면 그 파일 내용. 색이나 크기에 따라 PDFBox 가 바로 풀기도 하므로 {@link #checkJpeg}를 먼저 거친다 */
+    static byte[] readJpeg(PDImageXObject image) throws IOException {
+        if (jpegFilter(image.getStream().getFilters()) < 0) {
             return null;
         }
         try (var input = image.createInputStream(UNTIL_JPEG)) {
-            var jpeg = input.readAllBytes();
-            if (jpeg.length > 0 && jpeg[0] == '\n') { // PDFBox 도 앞에 붙은 줄바꿈 하나는 건너뛴다
-                jpeg = Arrays.copyOfRange(jpeg, 1, jpeg.length);
+            return checkJpeg(input.readAllBytes());
+        }
+    }
+
+    /**
+     * JPEG 필터의 위치. 없으면 -1. PDFBox 는 되풀이된 필터를 하나로 줄이기도 하므로, 여기서 본 것과 다른 내용이 풀리지 않게 특이한 순서는 받지
+     * 않는다.
+     */
+    static int jpegFilter(List<COSName> filters) throws IOException {
+        for (int i = 0; i < filters.size(); i++) {
+            if (UNTIL_JPEG.contains(filters.get(i).getName())) {
+                if (i != filters.size() - 1 || filters.stream().distinct().count() != filters.size()) {
+                    throw new IOException("Unusual filters for a JPEG: " + filters);
+                }
+                return i;
             }
-            S2ImageGuard.check(jpeg);
-            return jpeg;
+        }
+        return -1;
+    }
+
+    /** 풀어도 되는 JPEG 인지 확인한다. PDFBox 는 PDF 가 아니라 JPEG 에 적힌 크기로 메모리를 잡는다 */
+    static byte[] checkJpeg(byte[] data) throws IOException {
+        // PDFBox 도 앞에 붙은 줄바꿈 하나는 건너뛴다
+        var jpeg = data.length > 0 && data[0] == '\n' ? Arrays.copyOfRange(data, 1, data.length) : data;
+        S2PdfEngine.withImageReader(jpeg, reader -> {
+            requireSize(reader.getWidth(0), reader.getHeight(0), 8);
+            return null;
+        });
+        return jpeg;
+    }
+
+    /** 풀 때 드는 메모리가 {@link S2ImageGuard#MAX_BYTES}를 넘으면 거절한다 */
+    static void requireSize(long width, long height, int pixelBytes) throws IOException {
+        if (width * height > S2ImageGuard.MAX_BYTES / pixelBytes) {
+            throw new S2LocalizedIOException("Image resolution is too large: " + width + "x" + height + " (" + pixelBytes + " bytes per pixel)",
+                    S2KitMessages.key("s2kit.image.tooLarge"));
         }
     }
 

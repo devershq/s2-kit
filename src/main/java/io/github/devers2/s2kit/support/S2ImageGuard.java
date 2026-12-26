@@ -48,7 +48,7 @@ final class S2ImageGuard {
     /** 그림보다 큰 조각도 이만큼은 괜찮다 (4096×4096, 화소당 4바이트) */
     private static final long SMALL_TILE = 64L << 20;
     /** 그림 전체의 메모리 상한. 가장 무거운 PNG(16비트 RGBA)가 화소 상한일 때와 같다 */
-    private static final long MAX_BYTES = S2ImageUtil.MAX_PIXELS * 8;
+    static final long MAX_BYTES = S2ImageUtil.MAX_PIXELS * 8;
     /** 화소 하나의 메모리 상한 (64비트 실수 RGBA) */
     private static final int MAX_PIXEL_BYTES = 32;
     /** 조각의 최대 너비. 팩스 압축은 한 줄에 화소마다 8바이트를 더 쓴다 (libpng 의 기본 상한과 같음) */
