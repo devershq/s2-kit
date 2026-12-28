@@ -1,6 +1,8 @@
 package io.github.devers2.s2kit.file;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -41,6 +43,26 @@ class LocalFileManagerTest {
                 throw new java.io.UncheckedIOException(e);
             }
         });
+    }
+
+    /* 없는 파일은 다른 파일로 대신하면 되지만, 볼 수 없는 폴더(권한)는 고쳐야 할 일이라 다른 예외로 알린다 */
+    @Test
+    void tellsAMissingFileFromAFolderItMayNotRead() throws IOException {
+        var files = new S2FileManagerImpl();
+        assertThrows(S2FileNotFoundException.class, () -> files.readFile(dir.toString(), "none.txt"));
+        assertThrows(S2FileNotFoundException.class, () -> files.readFile(dir.resolve("no-such-folder").toString(), "none.txt"));
+
+        var locked = Files.createDirectory(dir.resolve("locked"));
+        Files.writeString(locked.resolve("a.txt"), "a");
+        assumeTrue(locked.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        Files.setPosixFilePermissions(locked, java.util.Set.of());
+        try {
+            assumeFalse(Files.isReadable(locked.resolve("a.txt")), "root 는 권한에 막히지 않는다");
+            var e = assertThrows(S2RuntimeException.class, () -> files.readFile(locked.toString(), "a.txt"));
+            assertFalse(e instanceof S2FileNotFoundException, e.toString());
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

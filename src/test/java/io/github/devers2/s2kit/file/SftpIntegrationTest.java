@@ -549,7 +549,7 @@ class SftpIntegrationTest {
         void readingAMissingFileSaysNotFound() {
             try (var sftp = manager(knownHosts.toString(), false)) {
                 // 호출 측이 다른 파일로 대체할 수 있게 "내려받기 실패"가 아니라 "없음"으로 알린다 (S3 구현과 같음)
-                var e = assertThrows(S2RuntimeException.class, () -> sftp.readFile("/missing", "none.txt"));
+                var e = assertThrows(S2FileNotFoundException.class, () -> sftp.readFile("/missing", "none.txt"));
                 assertTrue(e.getMessage().startsWith("Remote file not found"), e.getMessage());
                 assertEquals("none.txt을(를) 찾을 수 없습니다.",
                         io.github.devers2.s2util.message.S2Localizable.findLocalizedMessage(e, java.util.Locale.KOREAN).orElseThrow());
@@ -803,7 +803,7 @@ class SftpIntegrationTest {
         void readingAMissingFileSaysNotFound() {
             try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
                 var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                var e = assertThrows(S2RuntimeException.class, () -> sftp.readFile("/missing-spring", "none.txt"));
+                var e = assertThrows(S2FileNotFoundException.class, () -> sftp.readFile("/missing-spring", "none.txt"));
                 assertTrue(e.getMessage().startsWith("Remote file not found"), e.getMessage());
                 assertEquals("none.txt을(를) 찾을 수 없습니다.",
                         io.github.devers2.s2util.message.S2Localizable.findLocalizedMessage(e, java.util.Locale.KOREAN).orElseThrow());

@@ -39,6 +39,11 @@ import io.github.devers2.s2kit.support.S2StreamUtil;
  * fall back to "check, then write" (not atomic).
  * </p>
  * <p>
+ * Every call has a time limit ({@link S2S3Options}), so a store that stops answering cannot hold a caller forever. With the JDK
+ * HTTP client, idle connections are reused up to 50 per address: the JDK keeps only 5 and offers just a JVM-wide setting, so
+ * {@code http.maxConnections} is set unless the application already did.
+ * </p>
+ * <p>
  * The AWS SDK is an optional dependency — add {@code software.amazon.awssdk:s3} and
  * {@code software.amazon.awssdk:url-connection-client}. Call {@link #close()} when the manager is no longer needed.
  * </p>
@@ -52,6 +57,10 @@ import io.github.devers2.s2kit.support.S2StreamUtil;
  * 로컬·SFTP 구현과 같은 규칙을 따른다: {@code overwrite} 가 아니면 있는 객체를 바꾸지 않고(조건부 쓰기 {@code If-None-Match: *} —
  * 같은 이름을 동시에 써도 하나만 성공), 이름이 {@code savePath} 를 벗어날 수 없고, 없는 객체를 읽으면 {@code s2kit.file.notFound}
  * 로 실패한다. 조건부 쓰기를 지원하지 않는 저장소에서는 "확인 후 쓰기"로 바뀐다(원자적이지 않음).
+ * </p>
+ * <p>
+ * 모든 호출에 시간 제한이 있어({@link S2S3Options}) 답을 멈춘 저장소가 부른 쪽을 끝없이 붙들지 않는다. JDK HTTP 클라이언트를 쓰면 쉬는 연결을
+ * 주소마다 50개까지 다시 쓴다 — JDK 는 5개만 남기고 JVM 전체 설정뿐이라, 앱이 정해 두지 않았으면 {@code http.maxConnections} 를 정한다.
  * </p>
  * <p>
  * AWS SDK 는 선택 의존성이다 — {@code software.amazon.awssdk:s3} 와 {@code software.amazon.awssdk:url-connection-client} 를 추가한다.
@@ -171,7 +180,8 @@ public class S2S3FileManagerImpl implements FileManager, AutoCloseable {
      * @param savePath Relative folder | 상대 폴더
      * @param saveName File name | 파일명
      * @return Object content | 객체 내용
-     * @throws io.github.devers2.s2util.exception.S2RuntimeException When the object does not exist or cannot be read | 객체가 없거나 읽지 못할 때
+     * @throws io.github.devers2.s2kit.file.S2FileNotFoundException When the object does not exist | 객체가 없을 때
+     * @throws io.github.devers2.s2util.exception.S2RuntimeException When the store cannot be read | 저장소를 읽지 못할 때
      */
     @Override
     public InputStream readFile(String savePath, String saveName) {

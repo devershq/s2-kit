@@ -38,6 +38,7 @@ import io.github.devers2.s2util.core.S2Util;
 import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2kit.file.FileManager;
 import io.github.devers2.s2kit.file.S2FileExistsException;
+import io.github.devers2.s2kit.file.S2FileNotFoundException;
 import io.github.devers2.s2kit.file.JschSessionFactory;
 import io.github.devers2.s2kit.file.S2ResourceInputStream;
 import io.github.devers2.s2util.log.S2LogManager;
@@ -343,7 +344,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
 
             if (!exists(channel, remoteFileFullPath)) {
-                notFound = new S2RuntimeException("Remote file not found: " + remoteFileFullPath,
+                notFound = new S2FileNotFoundException("Remote file not found: " + remoteFileFullPath, null,
                         S2KitMessages.key("s2kit.file.notFound", saveName));
                 throw notFound;
             }

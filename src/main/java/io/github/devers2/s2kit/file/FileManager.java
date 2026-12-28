@@ -148,6 +148,8 @@ public interface FileManager {
      * @param savePath 저장 경로
      * @param saveName 저장 파일명
      * @return 파일 내용을 담은 InputStream
+     * @throws S2FileNotFoundException the file does not exist | 파일이 없을 때
+     * @throws S2RuntimeException      the store could not be used | 저장소를 쓸 수 없을 때
      */
     InputStream readFile(String savePath, String saveName);
 

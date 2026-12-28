@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.Duration;
+
 import org.junit.jupiter.api.Test;
 
 import io.github.devers2.s2util.exception.S2RuntimeException;
@@ -19,6 +21,9 @@ class S2S3OptionsTest {
         assertEquals(S2S3Options.DEFAULT_REGION, options.region());
         assertEquals("app/x/", options.keyPrefix());
         assertEquals("", S2S3Options.builder().bucket("b").build().keyPrefix());
+        assertEquals(S2S3Options.DEFAULT_CONNECT_TIMEOUT, options.connectTimeout());
+        assertEquals(S2S3Options.DEFAULT_READ_TIMEOUT, options.readTimeout());
+        assertEquals(S2S3Options.DEFAULT_MAX_ATTEMPTS, options.maxAttempts());
     }
 
     @Test
@@ -26,6 +31,9 @@ class S2S3OptionsTest {
         assertThrows(IllegalArgumentException.class, () -> S2S3Options.builder().build());
         assertThrows(IllegalArgumentException.class, () -> S2S3Options.builder().bucket("b").credentials("key", null).build());
         assertThrows(IllegalArgumentException.class, () -> S2S3Options.builder().bucket("b").keyPrefix("a/../b").build());
+        assertThrows(IllegalArgumentException.class, () -> S2S3Options.builder().bucket("b").connectTimeout(Duration.ZERO).build());
+        assertThrows(IllegalArgumentException.class, () -> S2S3Options.builder().bucket("b").readTimeout(Duration.ofSeconds(-1)).build());
+        assertThrows(IllegalArgumentException.class, () -> S2S3Options.builder().bucket("b").maxAttempts(0).build());
     }
 
     @Test

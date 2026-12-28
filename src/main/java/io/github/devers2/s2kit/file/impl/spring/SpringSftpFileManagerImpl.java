@@ -37,6 +37,7 @@ import io.github.devers2.s2kit.S2KitMessages;
 import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2kit.file.FileManager;
 import io.github.devers2.s2kit.file.S2FileExistsException;
+import io.github.devers2.s2kit.file.S2FileNotFoundException;
 import io.github.devers2.s2kit.file.S2ResourceInputStream;
 import io.github.devers2.s2kit.file.impl.S2RemotePaths;
 import io.github.devers2.s2kit.file.impl.S2TransferWatchdog;
@@ -234,7 +235,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
             session = borrowSessionSafely(); // 수정된 메서드 사용
             if (!session.exists(remoteFileFullPath)) {
                 // 파일이 없는 것은 호출 측이 처리할 일(예: 다른 파일로 대체)이라 오류 로그를 남기지 않는다 (JSch·S3 구현과 같음)
-                throw new S2RuntimeException("Remote file not found: " + remoteFileFullPath,
+                throw new S2FileNotFoundException("Remote file not found: " + remoteFileFullPath, null,
                         S2KitMessages.key("s2kit.file.notFound", saveName));
             }
 

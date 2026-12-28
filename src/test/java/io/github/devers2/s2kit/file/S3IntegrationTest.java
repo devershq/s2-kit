@@ -2,6 +2,7 @@ package io.github.devers2.s2kit.file;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
@@ -84,8 +85,18 @@ class S3IntegrationTest {
 
         files.deleteFile("img/2026/11", "a.jpg");
         files.deleteFile("img/2026/11", "a.jpg"); // 없는 것을 지워도 오류가 아니다
-        var e = assertThrows(S2RuntimeException.class, () -> files.readFile("img/2026/11", "a.jpg"));
+        var e = assertThrows(S2FileNotFoundException.class, () -> files.readFile("img/2026/11", "a.jpg"));
         assertEquals("a.jpg을(를) 찾을 수 없습니다.", S2Localizable.findLocalizedMessage(e, Locale.KOREAN).orElseThrow());
+    }
+
+    /* 버킷이 없는 것은 파일이 없는 것과 다르다 — 설정이 틀린 것이라 알려야 한다 */
+    @Test
+    void missingBucketIsNotAMissingFile() {
+        try (var other = new S2S3FileManagerImpl(S2S3Options.builder().endpoint(endpoint()).pathStyle(true).bucket("no-such-bucket")
+                .credentials("test", "test").build())) {
+            var e = assertThrows(S2RuntimeException.class, () -> other.readFile("img", "a.jpg"));
+            assertFalse(e instanceof S2FileNotFoundException, e.toString());
+        }
     }
 
     /*

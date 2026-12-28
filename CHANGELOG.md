@@ -46,6 +46,10 @@ It is used with s2-core 2.3.0.
   local and SFTP managers (no overwrite without `overwrite`, using a conditional write; names cannot leave `savePath`;
   `s2kit.file.notFound` for a missing object). The AWS SDK is an optional dependency (`software.amazon.awssdk:s3`,
   `url-connection-client`); without it the constructor names the dependency to add.
+  Time limits are `connectTimeout`, `readTimeout` and `maxAttempts` (the SDK's 2 seconds, 30 seconds and 3 by default), with extra
+  time for the size of an upload. Up to 50 idle connections per address are reused.
+- `S2FileNotFoundException`: thrown by `FileManager.readFile` for a missing file (local, SFTP and S3 alike), so it can be told
+  from a store that cannot be used. Code catching `S2RuntimeException` keeps working.
 - `s2.push.js` (`S2Push`): Web Push for pages — `state()` tells `on`/`off`/`prompt`/`denied`/`needs-install` (iPhone
   not added to the home screen)/`unsupported`, `subscribe()` asks permission on click and replaces a subscription made
   with an old server key, `unsubscribe()`, `sync()` re-sends the subscription at most once per interval (default a

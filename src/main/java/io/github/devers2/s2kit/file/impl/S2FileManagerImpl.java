@@ -32,6 +32,7 @@ import io.github.devers2.s2kit.S2KitMessages;
 import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2kit.file.FileManager;
 import io.github.devers2.s2kit.file.S2FileExistsException;
+import io.github.devers2.s2kit.file.S2FileNotFoundException;
 import io.github.devers2.s2kit.support.S2FileUtil;
 
 /**
@@ -129,7 +130,12 @@ public class S2FileManagerImpl implements FileManager {
      * @return 파일 내용을 담은 InputStream
      */
     public InputStream readFile(String savePath, String saveName) {
-        return S2FileUtil.fileToInputStream(resolveSafePath(savePath, saveName));
+        var file = resolveSafePath(savePath, saveName);
+        // 있는지 확인할 수 없는 것(폴더 권한 등)은 없는 것이 아니다 — notExists 는 없다고 확인됐을 때만 true
+        if (Files.notExists(file) || Files.isDirectory(file)) {
+            throw new S2FileNotFoundException("File not found: " + file, null, S2KitMessages.key("s2kit.file.notFound", saveName));
+        }
+        return S2FileUtil.fileToInputStream(file);
     }
 
     /**

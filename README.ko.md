@@ -381,6 +381,10 @@ s3.writeFile(inputStream, "img/2026/11", "photo.jpg");             // 키: img/2
 - 버킷이 최상위라 `savePath` 는 상대 폴더입니다. `keyPrefix` 로 모든 객체를 한 폴더 아래에 둘 수 있습니다.
 - 체크섬은 저장소가 요구할 때만 보냅니다(SDK 2.30 부터 기본으로 붙는 새 체크섬을 일부 S3 호환 저장소가 거절). 키를 주지 않으면
   SDK 기본 인증(환경 변수·인스턴스 역할)을 씁니다.
+- 시간 제한: `connectTimeout`(기본 2초)·`readTimeout`(30초)·`maxAttempts`(3번). 연결은 받으면서 답이 없는 저장소는 호출을
+  `readTimeout` × `maxAttempts` 쯤 붙들므로, 화면을 기다리는 사람이 있는 곳에서는 줄입니다(예: 5초·2번). 올리기에는 크기만큼(초당 128KB) 더 줍니다.
+- 없는 파일은 `S2FileNotFoundException`(로컬·SFTP 도 같음), 저장소를 쓸 수 없으면 그 밖의 `S2RuntimeException` 입니다.
+- 쉬는 연결을 주소마다 50개까지 다시 씁니다. JDK 는 5개만 남기고 JVM 전체 설정(`http.maxConnections`)뿐이라, 앱이 정해 두지 않았을 때만 정합니다.
 - 다 쓰면 `close()` 를 부릅니다.
 
 #### 업로드 큐 (`S2UploadQueue`)

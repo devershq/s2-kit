@@ -39,6 +39,8 @@
   `FileManager` — 설정은 접속 주소·리전·버킷·키·경로 방식·키 접두어뿐. 로컬·SFTP 와 같은 규칙(`overwrite` 가 아니면 조건부 쓰기로 덮어쓰지 않음,
   이름이 `savePath` 를 벗어날 수 없음, 없는 객체는 `s2kit.file.notFound`). AWS SDK 는 선택 의존성(`software.amazon.awssdk:s3`,
   `url-connection-client`)이며 없으면 생성자가 추가할 의존성을 알려 줌.
+  시간 제한은 `connectTimeout`·`readTimeout`·`maxAttempts`(기본은 SDK 와 같은 2초·30초·3번), 올리기에는 크기만큼 더 줌. 쉬는 연결은 주소마다 50개까지 다시 씀.
+- `S2FileNotFoundException`: `FileManager.readFile` 이 없는 파일에 던짐(로컬·SFTP·S3 같음) — 저장소를 쓸 수 없는 것과 나눠 처리할 수 있게. `S2RuntimeException` 을 잡던 코드는 그대로 동작함.
 - `s2.push.js`(`S2Push`): 화면용 웹 푸시 — `state()` 가 `on`/`off`/`prompt`/`denied`/`needs-install`(홈 화면에 추가하지 않은 아이폰)/`unsupported` 를 알려 주고,
   `subscribe()` 는 클릭 때 권한을 묻고 예전 서버 키로 만든 구독은 바꿔 받음, `unsubscribe()`, `sync()` 는 구독을 정한 간격(기본 하루)에 한 번만 다시 보냄
   (구독 주소나 넘긴 key 가 바뀌면 바로 — 서버가 바뀌거나 사라진 구독을 바로잡고 오래 안 들어온 기기를 정리할 수 있게), `onMessage()` 는 열린 화면에 넘어온 푸시를 받음.

@@ -20,6 +20,7 @@
  */
 package io.github.devers2.s2kit.file.impl;
 
+import java.time.Duration;
 import java.util.Objects;
 
 /**
@@ -47,14 +48,23 @@ import java.util.Objects;
  * @param secretKey Secret key | 비밀 키
  * @param pathStyle Use {@code endpoint/bucket/key} addresses instead of {@code bucket.endpoint/key} (MinIO, Oracle) | {@code 버킷.주소} 대신 {@code 주소/버킷} 주소를 씀 (MinIO·Oracle)
  * @param keyPrefix Prefix put in front of every object key, e.g. {@code app/} (may be empty) | 모든 객체 키 앞에 붙일 접두어 (예: {@code app/}, 비워도 됨)
+ * @param connectTimeout How long to wait for a connection | 연결을 기다리는 시간
+ * @param readTimeout    How long to wait for the store to answer or send more data | 저장소가 답하거나 다음 내용을 보내기를 기다리는 시간
+ * @param maxAttempts    Attempts per call including the first | 호출마다 해 보는 횟수 (처음 것 포함)
  * @author devers2
  * @since 1.4.0
  */
 public record S2S3Options(String endpoint, String region, String bucket, String accessKey, String secretKey, boolean pathStyle,
-        String keyPrefix) {
+        String keyPrefix, Duration connectTimeout, Duration readTimeout, int maxAttempts) {
 
     /** Region used when none is given | 리전을 주지 않았을 때 쓰는 값 */
     public static final String DEFAULT_REGION = "us-east-1";
+    /** Default connect timeout, the same as the SDK | 연결을 기다리는 시간의 기본값 (SDK 와 같음) */
+    public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(2);
+    /** Default read timeout, the same as the SDK | 답을 기다리는 시간의 기본값 (SDK 와 같음) */
+    public static final Duration DEFAULT_READ_TIMEOUT = Duration.ofSeconds(30);
+    /** Default number of attempts, the same as the SDK | 해 보는 횟수의 기본값 (SDK 와 같음) */
+    public static final int DEFAULT_MAX_ATTEMPTS = 3;
 
     public S2S3Options {
         if (bucket == null || bucket.isBlank()) {
@@ -68,6 +78,11 @@ public record S2S3Options(String endpoint, String region, String bucket, String 
         accessKey = blankToNull(accessKey);
         secretKey = blankToNull(secretKey);
         keyPrefix = normalizePrefix(keyPrefix);
+        connectTimeout = positive(connectTimeout, DEFAULT_CONNECT_TIMEOUT, "connectTimeout");
+        readTimeout = positive(readTimeout, DEFAULT_READ_TIMEOUT, "readTimeout");
+        if (maxAttempts < 1) {
+            throw new IllegalArgumentException("maxAttempts must be 1 or more: " + maxAttempts);
+        }
     }
 
     /**
@@ -87,7 +102,18 @@ public record S2S3Options(String endpoint, String region, String bucket, String 
     public String toString() {
         // 비밀 키는 로그에 남기지 않는다
         return "S2S3Options[endpoint=" + endpoint + ", region=" + region + ", bucket=" + bucket + ", accessKey="
-                + (accessKey == null ? null : "***") + ", pathStyle=" + pathStyle + ", keyPrefix=" + keyPrefix + "]";
+                + (accessKey == null ? null : "***") + ", pathStyle=" + pathStyle + ", keyPrefix=" + keyPrefix + ", connectTimeout="
+                + connectTimeout + ", readTimeout=" + readTimeout + ", maxAttempts=" + maxAttempts + "]";
+    }
+
+    private static Duration positive(Duration value, Duration defaultValue, String name) {
+        if (value == null) {
+            return defaultValue;
+        }
+        if (value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException(name + " must be positive: " + value);
+        }
+        return value;
     }
 
     private static String blankToNull(String value) {
@@ -126,6 +152,9 @@ public record S2S3Options(String endpoint, String region, String bucket, String 
         private String secretKey;
         private boolean pathStyle;
         private String keyPrefix;
+        private Duration connectTimeout;
+        private Duration readTimeout;
+        private int maxAttempts = DEFAULT_MAX_ATTEMPTS;
 
         private Builder() {
         }
@@ -223,6 +252,54 @@ public record S2S3Options(String endpoint, String region, String bucket, String 
         }
 
         /**
+         * How long to wait for a connection.
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 연결을 기다리는 시간.
+         *
+         * @param connectTimeout Timeout, default 2 seconds | 시간 (기본 2초)
+         * @return this
+         */
+        public Builder connectTimeout(Duration connectTimeout) {
+            this.connectTimeout = connectTimeout;
+            return this;
+        }
+
+        /**
+         * How long to wait for the store to answer or to send more data. A store that accepts connections but never answers
+         * holds a call for about this long times {@link #maxAttempts}, so lower both where someone is waiting for a page. An
+         * upload also gets time for its size (128KB per second) on top.
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 저장소가 답하거나 다음 내용을 보내기를 기다리는 시간. 연결은 받으면서 답이 없는 저장소는 호출을 이 시간 × {@link #maxAttempts} 쯤 붙들므로,
+         * 화면을 기다리는 사람이 있는 곳에서는 둘 다 줄인다. 올리기에는 크기만큼(초당 128KB) 시간을 더 준다.
+         *
+         * @param readTimeout Timeout, default 30 seconds | 시간 (기본 30초)
+         * @return this
+         */
+        public Builder readTimeout(Duration readTimeout) {
+            this.readTimeout = readTimeout;
+            return this;
+        }
+
+        /**
+         * Attempts per call, including the first. Retries follow the SDK: connection errors, timeouts, throttling and 5xx.
+         * <p>
+         * <b>[한국어 설명]</b>
+         * </p>
+         * 호출마다 해 보는 횟수(처음 것 포함). 다시 하는 경우는 SDK 를 따른다 — 연결 오류·시간 초과·요청 제한·5xx.
+         *
+         * @param maxAttempts Attempts, default {@value S2S3Options#DEFAULT_MAX_ATTEMPTS} | 횟수
+         * @return this
+         */
+        public Builder maxAttempts(int maxAttempts) {
+            this.maxAttempts = maxAttempts;
+            return this;
+        }
+
+        /**
          * Builds the options.
          * <p>
          * <b>[한국어 설명]</b>
@@ -230,11 +307,11 @@ public record S2S3Options(String endpoint, String region, String bucket, String 
          * 설정을 만든다.
          *
          * @return Options | 설정
-         * @throws IllegalArgumentException When the bucket is missing or only one of the keys is given | 버킷이 없거나 키가 하나만 있을 때
+         * @throws IllegalArgumentException When the bucket is missing, only one of the keys is given, or a limit is not positive | 버킷이 없거나 키가 하나만 있거나 제한이 0 이하일 때
          */
         public S2S3Options build() {
             return new S2S3Options(endpoint, region, Objects.requireNonNullElse(bucket, ""), accessKey, secretKey, pathStyle,
-                    keyPrefix);
+                    keyPrefix, connectTimeout, readTimeout, maxAttempts);
         }
     }
 }

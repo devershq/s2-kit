@@ -385,6 +385,13 @@ s3.writeFile(inputStream, "img/2026/11", "photo.jpg");             // key: img/2
 - The bucket is the root, so `savePath` is a relative folder; `keyPrefix` puts every object under a folder.
 - Checksums are sent only when the store requires them (SDK 2.30+ adds new ones by default, which some S3-compatible stores
   reject). Without keys the SDK default credentials (environment variables, instance role) are used.
+- Time limits: `connectTimeout` (2 seconds by default), `readTimeout` (30) and `maxAttempts` (3). A store that accepts
+  connections but never answers holds a call for about `readTimeout` × `maxAttempts`, so lower them where someone is waiting
+  for a page (e.g. 5 seconds, 2 attempts). Uploads get extra time for their size (128KB per second).
+- A missing file is an `S2FileNotFoundException` (local and SFTP too); a store that cannot be used is any other
+  `S2RuntimeException`.
+- Up to 50 idle connections per address are reused. The JDK keeps only 5 and has just a JVM-wide setting
+  (`http.maxConnections`), so it is set only when the application has not.
 - Call `close()` when done.
 
 #### Upload queue (`S2UploadQueue`)
