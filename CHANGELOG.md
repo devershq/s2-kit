@@ -4,7 +4,7 @@
 
 All notable changes to `s2-kit` (formerly `s2-support`) are recorded here. The `s2-support` 1.x history continues in this file.
 
-## [1.4.0] - Unreleased (date set on the Maven Central release)
+## [1.4.0] - 2026-12-31
 
 It is used with s2-core 2.3.0.
 
