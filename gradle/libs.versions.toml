@@ -43,8 +43,6 @@ spring-integration-min = "6.0.9"
 sshd-min = "2.9.2" # spring-integration-sftp 6.0.9 가 쓰는 버전
 
 # Servlet / JSP
-javax-servlet-api = "4.0.1"
-javax-servlet-jsp = "2.3.3"
 jakarta-servlet-api = "6.1.0"
 jakarta-servlet-jsp = "4.0.0"
 
@@ -72,9 +70,7 @@ spring6-webmvc = { group = "org.springframework", name = "spring-webmvc", versio
 spring6-test = { group = "org.springframework", name = "spring-test", version.ref = "spring-framework-6" }
 spring-integration-sftp = { group = "org.springframework.integration", name = "spring-integration-sftp", version.ref = "spring-integration" }
 
-# Servlet (Legacy vs Modern)
-javax-servlet-api = { group = "javax.servlet", name = "javax.servlet-api", version.ref = "javax-servlet-api" }
-javax-servlet-jsp = { group = "javax.servlet.jsp", name = "javax.servlet.jsp-api", version.ref = "javax-servlet-jsp" }
+# Servlet
 jakarta-servlet-api = { group = "jakarta.servlet", name = "jakarta.servlet-api", version.ref = "jakarta-servlet-api" }
 jakarta-servlet-jsp = { group = "jakarta.servlet.jsp", name = "jakarta.servlet.jsp-api", version.ref = "jakarta-servlet-jsp" }
 

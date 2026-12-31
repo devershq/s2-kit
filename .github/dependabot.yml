@@ -13,7 +13,7 @@ updates:
 
     # [메이저 업그레이드 제한 규칙]
     # s2-kit 라이브러리의 표준 플랫폼 규격(Java 21, Spring Framework 5/6 호환,
-    # Jakarta EE 10 및 javax 서블릿 호환)을 보존하기 위해 메이저 업그레이드를 차단하고
+    # Jakarta EE 10 서블릿 호환)을 보존하기 위해 메이저 업그레이드를 차단하고
     # 마이너/패치 보안 업데이트만 수신합니다.
     ignore:
       # Spring Framework 계열 세대 보존 (Spring 5 / Spring 6 고정, Spring 7 차단)
@@ -22,11 +22,7 @@ updates:
       - dependency-name: "org.springframework.integration:*"
         update-types: ["version-update:semver-major"]
 
-      # 서블릿 표준 스펙 보존 (Java EE javax 및 Jakarta EE 10 jakarta 스펙 고정)
-      - dependency-name: "javax.servlet:*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "javax.servlet.jsp:*"
-        update-types: ["version-update:semver-major"]
+      # 서블릿 표준 스펙 보존 (Jakarta EE 10 jakarta 스펙 고정)
       - dependency-name: "jakarta.servlet:*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "jakarta.servlet.jsp:*"
