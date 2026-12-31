@@ -124,9 +124,20 @@ class S2FileUtilFailureTest {
             var e = assertThrows(S2RuntimeException.class, () -> S2FileUtil.delete(locked));
             assertInstanceOf(IOException.class, e.getCause());
             assertTrue(Files.exists(child));
+            assertFalse(S2FileUtil.deleteQuietly(locked), "failure is reported, not thrown");
+            assertTrue(Files.exists(child));
         } finally {
             Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
+    }
+
+    @Test
+    void deleteQuietlyReturnsTrueWhenNothingIsLeft() throws IOException {
+        var file = Files.writeString(dir.resolve("quiet.txt"), "x");
+        assertTrue(S2FileUtil.deleteQuietly(file));
+        assertFalse(Files.exists(file));
+        assertTrue(S2FileUtil.deleteQuietly(file), "already absent");
+        assertTrue(S2FileUtil.deleteQuietly(null));
     }
 
     @Test

@@ -4,6 +4,13 @@
 
 All notable changes to `s2-kit` (formerly `s2-support`) are recorded here. The `s2-support` 1.x history continues in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `S2FileUtil.deleteQuietly` now returns `boolean`: `false` only when something could not be deleted (`true` when deleted, already absent or `null`).
+  The return type changed from `void`, so code compiled against 1.4.0 or earlier must be recompiled (no source change needed).
+
 ## [1.4.0] - 2026-12-31
 
 It is used with s2-core 2.3.0.

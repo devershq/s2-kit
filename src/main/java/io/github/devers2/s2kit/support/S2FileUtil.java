@@ -476,6 +476,9 @@ public class S2FileUtil {
 
     /**
      * 주어진 경로(파일 또는 디렉토리)와 그 하위 모든 콘텐츠를 삭제한다.
+     * <p>
+     * For cleanup that must go on after a failure, use {@link #deleteQuietly(Path)} | 실패해도 계속해야 하는 정리용은 {@link #deleteQuietly(Path)}
+     * </p>
      *
      * @param delPath 삭제할 경로 (파일 또는 디렉토리 경로, null 이면 아무것도 하지 않음)
      * @return 삭제했으면 true, 경로가 원래 없었으면(또는 null) false
@@ -490,6 +493,9 @@ public class S2FileUtil {
      * <p>
      * 디렉토리는 하위 항목부터 모두 삭제를 시도하고, 하나라도 실패하면 끝까지 시도한 뒤 예외를 던진다. 권한 문제 등으로 남은 파일이 있는데
      * 성공으로 알리지 않는다.
+     * </p>
+     * <p>
+     * For cleanup that must go on after a failure, use {@link #deleteQuietly(Path)} | 실패해도 계속해야 하는 정리용은 {@link #deleteQuietly(Path)}
      * </p>
      *
      * @param delPath 삭제할 경로 (파일 또는 디렉토리 경로, null 이면 아무것도 하지 않음)
@@ -1190,16 +1196,20 @@ public class S2FileUtil {
      * Deletes and logs a failure instead of throwing, for cleanup in finally blocks and cleaners | finally·Cleaner 정리용: 실패는 로그만
      *
      * @param path 삭제할 경로 (null 허용)
+     * @return false only when something could not be deleted; true when deleted, already absent or null |
+     *         지우지 못한 항목이 있을 때만 false, 지웠거나 원래 없었으면(또는 null) true
      */
-    public static void deleteQuietly(Path path) {
+    public static boolean deleteQuietly(Path path) {
         try {
             delete(path);
+            return true;
         } catch (RuntimeException e) {
             if (S2Util.isKorean()) {
                 logger.warn("임시 파일 삭제 실패: {} ({})", path, e.getMessage());
             } else {
                 logger.warn("Cannot delete the temporary file: {} ({})", path, e.getMessage());
             }
+            return false;
         }
     }
 
