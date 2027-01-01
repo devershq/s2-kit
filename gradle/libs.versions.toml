@@ -2,7 +2,7 @@
 # Plugin Versions
 s2-build-support = "1.0.2"
 shadow = "9.6.1"
-s2-validator-plugin = "2.3.0"
+s2-validator-plugin = "2.4.0-SNAPSHOT"
 
 
 # Java / Core
@@ -10,7 +10,7 @@ java = "21"
 jsr305 = "3.0.2"
 
 # S2Util Libraries
-s2-util = "2.3.0"
+s2-util = "2.4.0-SNAPSHOT"
 
 # Dependencies
 aspectj = "1.9.27"

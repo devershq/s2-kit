@@ -4,7 +4,9 @@
 
 All notable changes to `s2-kit` (formerly `s2-support`) are recorded here. The `s2-support` 1.x history continues in this file.
 
-## [Unreleased]
+## [1.5.0] - Unreleased
+
+It is used with s2-core 2.4.0. If your application uses s2-core directly, also read the **Changed** and **Removed** sections of 2.4.0 in the [s2-util changelog](https://github.com/devershq/s2-util/blob/main/CHANGELOG.md).
 
 ### Added
 

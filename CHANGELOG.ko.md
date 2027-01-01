@@ -4,7 +4,9 @@
 
 `s2-kit`(이전 이름 `s2-support`)의 주요 변경 사항을 기록합니다. `s2-support` 1.x 의 기록도 이 파일에 이어서 둡니다.
 
-## [Unreleased]
+## [1.5.0] - 미배포
+
+함께 쓰는 s2-core 는 2.4.0 입니다. 앱이 s2-core 를 직접 쓴다면 [s2-util 변경 이력](https://github.com/devershq/s2-util/blob/main/CHANGELOG.ko.md) 2.4.0 의 **변경**·**제거** 절도 확인하십시오.
 
 ### 추가
 
