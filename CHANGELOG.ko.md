@@ -18,13 +18,18 @@
 - ⚠️ `S2FileUtil.deleteQuietly` 가 `boolean` 을 돌려준다: 지우지 못한 항목이 있을 때만 `false`(지웠거나 원래 없었거나 `null` 이면 `true`).
   리턴 타입이 `void` 에서 바뀌어, 1.4.0 이하로 컴파일한 코드는 다시 컴파일해야 한다(소스는 고칠 필요 없음).
 
+### 제거
+
+- ⚠️ `SpringSftpConfig`·`SpringSftpFileManagerImpl`: 하는 일이 `S2SftpFileManagerImpl` 과 같아 하나로 합쳤다. `S2SftpFileManagerImpl` 을 빈으로 등록해 쓴다(SFTP-GUIDE 6절).
+  `sftp.*` 설정은 더 이상 저절로 읽지 않으며, 앱에 `spring-integration-sftp` 를 SFTP 파일 저장용으로만 넣었다면 빼도 된다.
+
 ### 수정
 
 - SFTP(`S2SftpFileManagerImpl`): 서버가 느려 새 연결을 맺는 데 대기 시간(기본 30초)보다 오래 걸리면, 기다리던 요청이 멀쩡한 연결 풀을 고장으로 보고 새로 만들어
   상한보다 많이 연결할 수 있던 문제.
 - SFTP(`S2SftpFileManagerImpl`): 새 파일을 100KB 쯤 넘게 보낸 뒤 끊기면 쓰다 만 파일이 서버에 남던 문제. 이제 지운다.
-- SFTP(`S2SftpFileManagerImpl`·`SpringSftpFileManagerImpl`): 서버가 연결은 둔 채 답하지 않으면 확인·삭제·폴더 만들기 요청이 오래 멈추던 문제. 이제 약 30초 뒤 실패한다
-  (`-Ds2.sftp.responseTimeoutMs`, Spring 용은 `sftp.response-timeout-millis`). Spring 용은 실패한 연결을 풀에 돌려주지 않고 버린다.
+- SFTP(`S2SftpFileManagerImpl`): 서버가 연결은 둔 채 답하지 않으면 확인·삭제·폴더 만들기 요청이 오래 멈추던 문제. 이제 약 30초 뒤 실패한다
+  (`-Ds2.sftp.responseTimeoutMs`).
 - `S2Util.appendJosa`·`formatMessage`: 조사를 `이/가`·`과/와`·`으로/로` 처럼 빗금 쌍으로 적으면 받침과 반대로 고르던 문제(책가, 부산로). 하나만 적은 조사(`으로`)는 전에도 맞았다.
   `(이)랑`·`(으)로부터`·`(이)라고` 는 이제 하나만 적어도 고른다(서버의 `S2StringUtil` 과 같음).
 

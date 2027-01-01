@@ -2,7 +2,7 @@
 
 **English** | [한국어](./SFTP-GUIDE.ko.md)
 
-Defaults and tuning for `S2SftpFileManagerImpl` (JSch), `SpringSftpConfig` (Spring Integration) and `S2UploadQueue`.
+Defaults and tuning for `S2SftpFileManagerImpl` (JSch) and `S2UploadQueue`.
 
 ## 1. What the defaults assume: a typical production server
 
@@ -15,18 +15,18 @@ Defaults and tuning for `S2SftpFileManagerImpl` (JSch), `SpringSftpConfig` (Spri
 With these, **no server setting has to change**: connections are not dropped and the server is not overloaded. They are
 only defaults; every one can be set under the names below (examples in section 6).
 
-| Setting | JSch (`S2SftpFileManagerImpl`) | Spring (`application.yml`) | Default | Why |
-|---|---|---|---|---|
-| Max connections (sessions) | constructor `sessionMaxTotal` | `sftp.pool.max-total` | 64 | Only a cap: connections open when needed and close after 30 idle minutes. About 200 small files per second |
-| Connections opened in advance | constructor `sessionMinIdle` | `sftp.pool.min-idle` | 8 | The first requests after startup do not wait for handshakes |
-| Idle connections kept | (= max) | `sftp.pool.max-idle` | 32 | |
-| Parallel new connections | constructor `maxConcurrentConnects` or JVM option `-Ds2.sftp.maxConcurrentConnects` | `sftp.pool.max-concurrent-connects` | 4 | 2 app servers × 4 = 8 < first `MaxStartups` value 10, so the server does not drop connections at random |
-| Wait for a connection | constructor `sessionMaxWaitMillis` | `sftp.pool.max-wait-millis` | 30s / 10s | Then retried (up to 3 times) and failed |
-| Connect and auth timeout | (same as `sessionMaxWaitMillis`) | `sftp.timeout-millis` | 30s | |
-| Server response limit | (system property `s2.sftp.responseTimeoutMs`) | `sftp.response-timeout-millis` | 30s | After this, the connection is dropped and the request fails. While data is being sent, 60s |
-| Queue parallel transfers | `S2UploadQueue.Builder.concurrency` | | 8 | The queue uses part of the pool, so page requests still get connections |
-| Queue limit | `maxQueued` | | 1000 | More are rejected at once (`RejectedExecutionException`) |
-| Free temp disk | `minFreeDiskBytes` | | 1GB | Temp files cannot fill the app server disk |
+| Setting | JSch (`S2SftpFileManagerImpl`) | Default | Why |
+|---|---|---|---|
+| Max connections (sessions) | constructor `sessionMaxTotal` | 64 | Only a cap: connections open when needed and close after 30 idle minutes. About 200 small files per second |
+| Connections opened in advance | constructor `sessionMinIdle` | 8 | The first requests after startup do not wait for handshakes |
+| Idle connections kept | (= max) | 64 | |
+| Parallel new connections | constructor `maxConcurrentConnects` or JVM option `-Ds2.sftp.maxConcurrentConnects` | 4 | 2 app servers × 4 = 8 < first `MaxStartups` value 10, so the server does not drop connections at random |
+| Wait for a connection | constructor `sessionMaxWaitMillis` | 30s | Then retried (up to 3 times) and failed |
+| Connect and auth timeout | (same as `sessionMaxWaitMillis`) | 30s | |
+| Server response limit | (system property `s2.sftp.responseTimeoutMs`) | 30s | After this, the connection is dropped and the request fails. While data is being sent, 60s |
+| Queue parallel transfers | `S2UploadQueue.Builder.concurrency` | 8 | The queue uses part of the pool, so page requests still get connections |
+| Queue limit | `maxQueued` | 1000 | More are rejected at once (`RejectedExecutionException`) |
+| Free temp disk | `minFreeDiskBytes` | 1GB | Temp files cannot fill the app server disk |
 
 What really limits connections is **disk I/O and bandwidth** (more parallel transfers make each one slower) and the
 **account's process and file limits (`ulimit -u`/`-n`)** rather than memory. sshd runs processes per connection, so
@@ -41,11 +41,6 @@ check that 2 app servers × 64 = 128 connections fit those limits.
   it and retry temporary failures from where they stopped (section 8.4).
 - **Keep-alive:** checked every 60s; three missed replies close the connection. This also keeps firewalls and NAT from
   dropping idle connections.
-  `SpringSftpConfig` on Spring Integration below 6.4 (Spring Boot 3.4) cannot turn this on, so the pool sends a request to idle
-  connections every 60s instead.
-- **`known_hosts` on old versions:** Spring Boot 3.0 (Apache MINA SSHD 2.9) turns an IP address into its host name before comparing.
-  An entry with only the IP may not match and is refused with `Server key did not validate`; list the name too
-  (`192.0.2.10,sftp.example.com ssh-ed25519 …`).
 - **Authentication:** each new connection picks the private key file, then the password, then ssh-agent (`SSH_AUTH_SOCK`).
   A missing key path, or a key file that cannot be read as a key (missing, permissions, format, wrong passphrase; a WARN log only the first time and when the reason changes),
   moves on to the next one. With none of them, no connection is tried and that call fails at once (no retries, one WARN
@@ -56,7 +51,7 @@ check that 2 app servers × 64 = 128 connections fit those limits.
 
 | Symptom (log or exception) | Cause | Adjust |
 |---|---|---|
-| `Retries exhausted` (JSch) or `Cannot get an SFTP session` (Spring), only in short bursts | All connections briefly busy | Wait a little longer for a connection |
+| `Retries exhausted`, only in short bursts | All connections briefly busy | Wait a little longer for a connection |
 | The same failures often, with spare server CPU, memory and bandwidth | More concurrent use than connections | Raise max connections 64 → 128 (check server limits, section 4) |
 | The same failures only with large files or bulk uploads | Bandwidth is the limit, so transfers hold connections long | Keep the pool; send through `S2UploadQueue`, and lower its parallelism |
 | `Upload queue is full` | More queued uploads than the limit | Tell users to retry; if it persists, raise queue parallelism only with server headroom, and raise `maxQueued` |
@@ -106,22 +101,13 @@ FileManager sftp = new S2SftpFileManagerImpl(host, 22, "app", "/keys/id_ed25519"
 // For every JSch manager in the JVM at once: -Ds2.sftp.maxConcurrentConnects=8 (the constructor argument wins)
 ```
 
-**Spring (`application.yml`)**
-```yaml
-sftp:
-  host: sftp.example.com
-  port: 22
-  user: app
-  private-key-path: /keys/id_ed25519
-  known-hosts-path: /etc/ssh/known_hosts_sftp
-  timeout-millis: 30000          # connect and auth timeout
-  response-timeout-millis: 30000 # server response limit
-  pool:
-    max-total: 64                # max connections (default 64, may be omitted)
-    max-idle: 32
-    min-idle: 8                  # opened right after startup
-    max-wait-millis: 10000       # wait for a connection
-    max-concurrent-connects: 4   # parallel new connections
+**As a Spring bean** (connections are closed when the application stops)
+```java
+@Bean
+S2SftpFileManagerImpl sftp(@Value("${sftp.host}") String host, @Value("${sftp.user}") String user,
+        @Value("${sftp.private-key-path}") String keyPath, @Value("${sftp.known-hosts-path}") String knownHosts) {
+    return new S2SftpFileManagerImpl(host, 22, user, keyPath, null, null, null, null, null, knownHosts, false);
+}
 ```
 
 **Upload queue**

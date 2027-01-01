@@ -2,7 +2,7 @@
 
 [English](./SFTP-GUIDE.md) | **한국어**
 
-`S2SftpFileManagerImpl`(JSch), `SpringSftpConfig`(Spring Integration), `S2UploadQueue`의 기본값과 조절 방법을 정리합니다.
+`S2SftpFileManagerImpl`(JSch)과 `S2UploadQueue`의 기본값과 조절 방법을 정리합니다.
 
 ## 1. 기본값의 기준: 일반 운영 서버
 
@@ -15,18 +15,18 @@
 이 환경에서 **서버 설정을 바꾸지 않아도** 연결이 끊기거나 서버가 무리하지 않도록 기본값을 잡았습니다. 기본값일 뿐이며 모두
 아래 이름으로 바꿀 수 있습니다(6절 예시).
 
-| 설정 | JSch (`S2SftpFileManagerImpl`) | Spring (`application.yml`) | 기본값 | 이유 |
-|---|---|---|---|---|
-| 최대 연결(세션) 수 | 생성자 `sessionMaxTotal` | `sftp.pool.max-total` | 64 | 상한일 뿐 연결은 필요할 때만 열고 30분 안 쓰면 닫음. 작은 파일 초당 약 200건 |
-| 미리 열어 둘 연결 수 | 생성자 `sessionMinIdle` | `sftp.pool.min-idle` | 8 | 기동 직후 첫 요청이 연결 맺기를 기다리지 않음 |
-| 한가할 때 남길 연결 수 | (= 최대) | `sftp.pool.max-idle` | 32 | |
-| 동시 신규 연결 | 생성자 `maxConcurrentConnects` 또는 JVM 옵션 `-Ds2.sftp.maxConcurrentConnects` | `sftp.pool.max-concurrent-connects` | 4 | 앱 2대 × 4 = 8 < `MaxStartups` 첫 값 10 → 서버가 연결을 무작위로 끊지 않음 |
-| 연결을 기다리는 시간 | 생성자 `sessionMaxWaitMillis` | `sftp.pool.max-wait-millis` | 30초 / 10초 | 넘으면 재시도(최대 3번) 후 실패 |
-| 연결·인증 제한 시간 | (`sessionMaxWaitMillis` 와 같음) | `sftp.timeout-millis` | 30초 | |
-| 서버 응답 대기 한도 | (시스템 프로퍼티 `s2.sftp.responseTimeoutMs`) | `sftp.response-timeout-millis` | 30초 | 지나면 그 연결을 버리고 요청을 실패시킨다. 데이터를 보내는 동안은 60초 |
-| 큐 동시 전송 수 | `S2UploadQueue.Builder.concurrency` | | 8 | 큐가 풀의 일부만 써서 화면 요청도 연결을 얻음 |
-| 큐 대기 상한 | `maxQueued` | | 1000 | 넘으면 바로 거절 (`RejectedExecutionException`) |
-| 임시 디스크 여유 | `minFreeDiskBytes` | | 1GB | 임시 파일이 앱 서버 디스크를 채우지 않음 |
+| 설정 | JSch (`S2SftpFileManagerImpl`) | 기본값 | 이유 |
+|---|---|---|---|
+| 최대 연결(세션) 수 | 생성자 `sessionMaxTotal` | 64 | 상한일 뿐 연결은 필요할 때만 열고 30분 안 쓰면 닫음. 작은 파일 초당 약 200건 |
+| 미리 열어 둘 연결 수 | 생성자 `sessionMinIdle` | 8 | 기동 직후 첫 요청이 연결 맺기를 기다리지 않음 |
+| 한가할 때 남길 연결 수 | (= 최대) | 64 | |
+| 동시 신규 연결 | 생성자 `maxConcurrentConnects` 또는 JVM 옵션 `-Ds2.sftp.maxConcurrentConnects` | 4 | 앱 2대 × 4 = 8 < `MaxStartups` 첫 값 10 → 서버가 연결을 무작위로 끊지 않음 |
+| 연결을 기다리는 시간 | 생성자 `sessionMaxWaitMillis` | 30초 | 넘으면 재시도(최대 3번) 후 실패 |
+| 연결·인증 제한 시간 | (`sessionMaxWaitMillis` 와 같음) | 30초 | |
+| 서버 응답 대기 한도 | (시스템 프로퍼티 `s2.sftp.responseTimeoutMs`) | 30초 | 지나면 그 연결을 버리고 요청을 실패시킨다. 데이터를 보내는 동안은 60초 |
+| 큐 동시 전송 수 | `S2UploadQueue.Builder.concurrency` | 8 | 큐가 풀의 일부만 써서 화면 요청도 연결을 얻음 |
+| 큐 대기 상한 | `maxQueued` | 1000 | 넘으면 바로 거절 (`RejectedExecutionException`) |
+| 임시 디스크 여유 | `minFreeDiskBytes` | 1GB | 임시 파일이 앱 서버 디스크를 채우지 않음 |
 
 연결 수의 실제 한계는 메모리보다 **디스크 I/O·대역폭**(동시 전송을 늘려도 한 건씩 느려짐)과 **계정 프로세스·파일 수 한도
 (`ulimit -u`/`-n`)**입니다. sshd 는 연결마다 프로세스를 띄우므로, 앱 2대 × 64 = 연결 128개가 그 한도 안에 드는지 확인합니다.
@@ -37,9 +37,6 @@
 - **동시 신규 연결 제한:** 요청이 몰리거나 배포 직후여도 새 연결은 정해진 수씩 차례로 맺습니다.
 - **업로드 큐:** 요청 스레드는 임시 파일에 받기만 하고 바로 돌아옵니다. 실제 전송은 정해진 수만큼만 백그라운드에서 하고, 일시적 실패는 멈춘 곳부터 이어서 다시 시도합니다(8.4절).
 - **연결 유지 확인:** 60초마다 확인하고 3번 연속 응답이 없으면 끊습니다. 방화벽·NAT 가 유휴 연결을 끊는 것도 막습니다.
-  Spring Integration 6.4(Spring Boot 3.4) 미만의 `SpringSftpConfig` 는 이 기능을 켤 수 없어, 대신 풀이 60초마다 유휴 연결에 요청을 보내 확인합니다.
-- **옛 버전의 `known_hosts`:** Spring Boot 3.0(Apache MINA SSHD 2.9)은 접속 주소가 IP 면 이름으로 바꿔 비교합니다. IP 만 적힌 항목은 맞지 않아
-  `Server key did not validate` 로 거부될 수 있으니 이름도 함께 적습니다(`192.0.2.10,sftp.example.com ssh-ed25519 …`).
 - **인증:** 연결을 새로 맺을 때마다 개인키 파일 → 비밀번호 → ssh-agent(`SSH_AUTH_SOCK`) 순으로 고릅니다. 개인키 경로가 없거나, 있어도 그 파일을 키로 읽지 못하면(없음·권한·형식·암호 틀림 — WARN 로그는 처음과 까닭이 바뀔 때만) 다음 수단으로 넘어갑니다.
   셋 다 없으면 연결을 시도하지 않고 그 작업이 바로 실패합니다(재시도 없음, 까닭을 담은 한 줄 WARN 로그). 앱 기동은 막지 않으며, 나중에 `ssh-add` 로 키를 넣으면 다음 작업부터 연결됩니다.
   ssh-agent 는 키를 파일로 두지 않는 개발 PC 용입니다 — 운영 서버는 개인키 파일(비밀값 저장소에서 마운트)을 씁니다.
@@ -48,7 +45,7 @@
 
 | 증상 (로그·예외) | 원인 | 조절 |
 |---|---|---|
-| `Retries exhausted`(JSch), `Cannot get an SFTP session`(Spring)이 가끔, 짧게 몰릴 때만 | 순간적으로 연결이 모두 사용 중 | 연결을 기다리는 시간을 조금 늘림 |
+| `Retries exhausted`가 가끔, 짧게 몰릴 때만 | 순간적으로 연결이 모두 사용 중 | 연결을 기다리는 시간을 조금 늘림 |
 | 위 실패가 자주 나고, 서버 CPU·메모리·대역폭에 여유가 있음 | 동시 사용량이 최대 연결 수보다 많음 | 최대 연결 수를 64 → 128 로 올림 (서버 한도 확인, 4절) |
 | 큰 파일·일괄 업로드 때만 위 실패가 남 | 대역폭이 한계라 전송이 오래 연결을 붙잡음 | 풀은 그대로 두고 `S2UploadQueue`로 보냄. 큐 동시 수는 오히려 낮춤 |
 | `Upload queue is full` | 큐에 쌓인 업로드가 상한을 넘음 | 사용자에게 다시 시도 안내. 계속되면 서버에 여유가 있을 때만 큐 동시 수를 올리고, `maxQueued`를 올림 |
@@ -96,22 +93,13 @@ FileManager sftp = new S2SftpFileManagerImpl(host, 22, "app", "/keys/id_ed25519"
 // 같은 JVM 의 모든 JSch 관리자에 한 번에 주려면 JVM 옵션 -Ds2.sftp.maxConcurrentConnects=8 (생성자 인자가 우선)
 ```
 
-**Spring (`application.yml`)**
-```yaml
-sftp:
-  host: sftp.example.com
-  port: 22
-  user: app
-  private-key-path: /keys/id_ed25519
-  known-hosts-path: /etc/ssh/known_hosts_sftp
-  timeout-millis: 30000          # 연결·인증 제한 시간
-  response-timeout-millis: 30000 # 서버 응답 대기 한도
-  pool:
-    max-total: 64                # 최대 연결 수 (기본값 64, 생략 가능)
-    max-idle: 32
-    min-idle: 8                  # 기동 직후 미리 열 연결 수
-    max-wait-millis: 10000       # 연결을 기다리는 시간
-    max-concurrent-connects: 4   # 동시 신규 연결
+**Spring 빈으로 등록** (앱이 끝날 때 연결을 닫는다)
+```java
+@Bean
+S2SftpFileManagerImpl sftp(@Value("${sftp.host}") String host, @Value("${sftp.user}") String user,
+        @Value("${sftp.private-key-path}") String keyPath, @Value("${sftp.known-hosts-path}") String knownHosts) {
+    return new S2SftpFileManagerImpl(host, 22, user, keyPath, null, null, null, null, null, knownHosts, false);
+}
 ```
 
 **업로드 큐**

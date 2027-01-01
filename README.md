@@ -62,7 +62,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 
 ## ✨ Key Utilities
 
-- **📁 File Management** — Local and remote (SFTP/JSch, Spring) file operations via `FileManager`, `S2File`, `S2RemoteFile`;
+- **📁 File Management** — Local and remote (SFTP/JSch) file operations via `FileManager`, `S2File`, `S2RemoteFile`;
   `S2UploadQueue` sends bulk and large uploads in the background with retries that resume
 - **📄 Pagination** — Ready-to-use `S2PaginationInfo`, `S2PaginationTag`, and `S2SearchVO` for list/search UIs, plus keyset pagination (`S2Keyset`) for infinite scroll
 - **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver`, `S2TransactionalFiles` (deletes stored files when the transaction rolls back) for Spring-based apps
@@ -358,10 +358,10 @@ sftp.writeFile(inputStream, "/upload/2026", "report.pdf");          // "../x" as
 
 - Defaults suit a typical file server (4 vCPU / 8GB / 1Gbps, 2 app servers, OpenSSH defaults): up to 64 connections, 8
   opened right after creation, and at most 4 new connections at a time, so no `sshd_config` change is needed. Every value
-  can be set (constructor arguments, Spring `sftp.*` properties). Each connection opens one SFTP channel at a time, so
+  can be set (constructor arguments). Each connection opens one SFTP channel at a time, so
   `MaxSessions` never needs raising.
 - A full pool makes callers wait and then fail; it never opens more connections than the maximum.
-- What to adjust for which symptom, starting points by size, `sshd_config` and Spring properties:
+- What to adjust for which symptom, starting points by size, `sshd_config` and a Spring bean example:
   **[SFTP-GUIDE.md](./SFTP-GUIDE.md)**.
 
 #### S3 and S3-compatible storage (`S2S3FileManagerImpl`)
@@ -666,7 +666,6 @@ s2-kit Version: 1.5.0 (2027-01-02)
 | `org.springframework:spring-tx` | 6.2.19 |
 | `org.springframework:spring-web` | 6.2.19 |
 | `org.springframework:spring-webmvc` | 6.2.19 |
-| `org.springframework.integration:spring-integration-sftp` | 6.5.10 |
 | `jakarta.servlet:jakarta.servlet-api` | 6.1.0 |
 | `jakarta.servlet.jsp:jakarta.servlet.jsp-api` | 4.0.0 |
 | `org.aspectj:aspectjweaver` | 1.9.27 |

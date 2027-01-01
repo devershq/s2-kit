@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -32,22 +31,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.core.env.MapPropertySource;
 
 import io.github.devers2.s2util.exception.S2RuntimeException;
 import io.github.devers2.s2kit.file.impl.S2SftpFileManagerImpl;
-import io.github.devers2.s2kit.file.impl.spring.SpringSftpConfig;
-import io.github.devers2.s2kit.file.impl.spring.SpringSftpFileManagerImpl;
 
 /**
- * Both SFTP file managers against a real SSH server (Apache MINA SSHD, embedded): host key verification, transfers and
+ * The SFTP file manager against a real SSH server (Apache MINA SSHD, embedded): host key verification, transfers and
  * path containment.
  *
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * 두 SFTP 파일 관리자를 실제 SSH 서버(내장 Apache MINA SSHD)에 붙여 호스트 키 검증, 전송, 경로 이탈 차단을 확인합니다.
+ * SFTP 파일 관리자를 실제 SSH 서버(내장 Apache MINA SSHD)에 붙여 호스트 키 검증, 전송, 경로 이탈 차단을 확인합니다.
  */
 class SftpIntegrationTest {
 
@@ -159,9 +154,7 @@ class SftpIntegrationTest {
     }
 
     private static String knownHostsLine(PublicKey key) throws IOException {
-        // 옛 sshd(2.9 — Spring Integration 6.0)는 IP 를 이름으로 바꿔 비교하므로 이름도 함께 적는다(spring60Test)
-        var name = java.net.InetAddress.getByName("127.0.0.1").getHostName();
-        return "[127.0.0.1]:" + server.getPort() + ",[" + name + "]:" + server.getPort() + " " + PublicKeyEntry.toString(key);
+        return "[127.0.0.1]:" + server.getPort() + " " + PublicKeyEntry.toString(key);
     }
 
     private static ByteArrayInputStream data(String text) {
@@ -829,266 +822,6 @@ class SftpIntegrationTest {
                 assertThrows(S2RuntimeException.class, () -> sftp.deleteFile("/upload", "/etc/passwd"));
             }
             assertFalse(Files.exists(root.resolve("escaped.txt")));
-        }
-    }
-
-    @Nested
-    class Spring {
-
-        private AnnotationConfigApplicationContext context(Map<String, Object> extra) {
-            Map<String, Object> properties = new HashMap<>();
-            properties.put("sftp.host", "127.0.0.1");
-            properties.put("sftp.port", server.getPort());
-            properties.put("sftp.user", USER);
-            properties.put("sftp.password", PASSWORD);
-            properties.put("sftp.pool.min-idle", 0);
-            properties.put("sftp.pool.max-total", 2);
-            properties.putAll(extra);
-            var context = new AnnotationConfigApplicationContext();
-            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test", properties));
-            context.register(SpringSftpConfig.class, SpringSftpFileManagerImpl.class);
-            context.refresh();
-            return context;
-        }
-
-        @Test
-        void failsWhenTheServerStopsAnswering() throws IOException {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(),
-                    "sftp.pool.max-total", 1, "sftp.response-timeout-millis", 1000))) {
-                assertFailsWhenTheServerStopsAnswering(context.getBean(SpringSftpFileManagerImpl.class),
-                        "/stuck-spring");
-            }
-        }
-
-        @Test
-        void aSlowSourceIsNotCutByTheResponseTimeout() throws IOException {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(),
-                    "sftp.response-timeout-millis", 1000))) {
-                var slow = new java.io.FilterInputStream(data("slow")) {
-                    @Override
-                    public int read(byte[] b, int off, int len) throws IOException {
-                        try {
-                            Thread.sleep(2000);
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                        }
-                        return super.read(b, off, len);
-                    }
-                };
-                assertEquals(4, context.getBean(SpringSftpFileManagerImpl.class).writeFile(slow, "/slow-source", "a.txt"));
-            }
-        }
-
-        @Test
-        void transfersWithPasswordAndKnownHosts() throws IOException {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                assertEquals(3, sftp.writeFile(data("abc"), "/spring", "f.txt"));
-                assertEquals("abc", Files.readString(root.resolve("spring/f.txt")));
-                try (var in = sftp.readFile("/spring", "f.txt")) {
-                    assertEquals("abc", new String(in.readAllBytes(), StandardCharsets.UTF_8));
-                }
-                sftp.deleteFile("/spring", "f.txt");
-                assertFalse(Files.exists(root.resolve("spring/f.txt")));
-            }
-        }
-
-        @Test
-        void overwritesOnlyWhenAsked() throws IOException {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                assertOverwriteContract(context.getBean(SpringSftpFileManagerImpl.class), "/ow-spring",
-                        () -> read(root.resolve("ow-spring/same.txt")));
-                assertSubFoldersAndCleanup(context.getBean(SpringSftpFileManagerImpl.class), "/sub-spring",
-                        root.resolve("sub-spring"));
-            }
-        }
-
-        @Test
-        void bulkUploadsStayWithinThePool() throws Exception {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                assertBulkUploads(context.getBean(SpringSftpFileManagerImpl.class), "/bulk-spring", 2);
-            }
-        }
-
-        @Test
-        void anAbandonedDownloadStreamIsClosedAndItsSessionReturned() throws Exception {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(),
-                    "sftp.download-idle-timeout-millis", 300))) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                @SuppressWarnings("unchecked")
-                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<Object>) context.getBean(
-                        org.apache.commons.pool2.impl.GenericObjectPool.class);
-                sftp.writeFile(data("idle"), "/idle", "i.txt", true);
-                var stream = sftp.readFile("/idle", "i.txt"); // never closed by the caller | 호출 측이 닫지 않음
-                assertEquals(1, pool.getNumActive());
-                var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-                while (pool.getNumActive() > 0 && System.nanoTime() < deadline) {
-                    Thread.sleep(50);
-                }
-                assertEquals(0, pool.getNumActive(), "the idle stream gave its session back");
-                assertThrows(IOException.class, stream::read, "the stream is closed");
-                stream.close(); // closing again is harmless | 다시 닫아도 문제없음
-                assertEquals(0, pool.getNumActive());
-                sftp.deleteFile("/idle", "i.txt");
-            }
-        }
-
-        @Test
-        void readingAMissingFileSaysNotFound() {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                var e = assertThrows(S2FileNotFoundException.class, () -> sftp.readFile("/missing-spring", "none.txt"));
-                assertTrue(e.getMessage().startsWith("Remote file not found"), e.getMessage());
-                assertEquals("none.txt을(를) 찾을 수 없습니다.",
-                        io.github.devers2.s2util.message.S2Localizable.findLocalizedMessage(e, java.util.Locale.KOREAN).orElseThrow());
-                // 세션은 풀로 돌아가 다음 요청이 그대로 된다
-                assertEquals(1, sftp.writeFile(data("x"), "/missing-spring", "now.txt"));
-            }
-        }
-
-        // 반납되지 않은 세션을 회수하는 시간(35분)을 빌린 때부터 재서, 그보다 오래 걸리는 정상 전송이 도중에 끊겼다
-        @Test
-        void aLongTransferKeepsItsSession() throws Exception {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                @SuppressWarnings("unchecked")
-                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<Object>) context.getBean(
-                        org.apache.commons.pool2.impl.GenericObjectPool.class);
-                // 앱이 쓰는 설정 그대로 회수 시간만 1초로 줄인다 (설정을 돌려주는 메서드가 없어 필드를 읽음)
-                var field = org.apache.commons.pool2.impl.BaseGenericObjectPool.class.getDeclaredField("abandonedConfig");
-                field.setAccessible(true);
-                ((org.apache.commons.pool2.impl.AbandonedConfig) field.get(pool)).setRemoveAbandonedTimeout(java.time.Duration.ofSeconds(1));
-
-                class SlowStream extends java.io.InputStream {
-                    private int left = 10;
-
-                    @Override
-                    public int read() throws IOException {
-                        if (left-- <= 0) {
-                            return -1;
-                        }
-                        try {
-                            Thread.sleep(200);
-                            pool.evict(); // 풀 정비(1분 주기)를 앞당긴다
-                        } catch (Exception e) {
-                            throw new IOException(e);
-                        }
-                        return 'x';
-                    }
-
-                    @Override
-                    public int read(byte[] b, int off, int len) throws IOException {
-                        int value = read();
-                        if (value < 0) {
-                            return -1;
-                        }
-                        b[off] = (byte) value;
-                        return 1;
-                    }
-                }
-                assertEquals(10, sftp.writeFile(new SlowStream(), "/long", "l.txt", true));
-                try (var in = sftp.readFile("/long", "l.txt")) {
-                    for (int i = 0; i < 10; i++) {
-                        assertEquals('x', in.read());
-                        Thread.sleep(200);
-                        pool.evict();
-                    }
-                }
-                // 쓰지 않는 세션은 그대로 회수된다
-                pool.borrowObject();
-                Thread.sleep(1200);
-                pool.evict();
-                assertEquals(0, pool.getNumActive());
-            }
-        }
-
-        @Test
-        void aStreamInUseIsNotClosed() throws Exception {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(),
-                    "sftp.download-idle-timeout-millis", 400))) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                sftp.writeFile(data("abcdefghij"), "/busy", "b.txt", true);
-                try (var stream = sftp.readFile("/busy", "b.txt")) {
-                    var read = new StringBuilder();
-                    for (var i = 0; i < 10; i++) {
-                        read.append((char) stream.read()); // slow, but active | 느리지만 계속 읽음
-                        Thread.sleep(100);
-                    }
-                    assertEquals("abcdefghij", read.toString());
-                }
-                sftp.deleteFile("/busy", "b.txt");
-            }
-        }
-
-        @Test
-        void resumesAPartialUpload() throws IOException {
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                assertResume(context.getBean(SpringSftpFileManagerImpl.class), "/resume-spring", root.resolve("resume-spring"));
-            }
-        }
-
-        @Test
-        void minIdleSessionsAreOpenedBeforeTheFirstRequest() throws Exception {
-            var baseline = openConnections.get();
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(), "sftp.pool.min-idle", 3,
-                    "sftp.pool.max-total", 4))) {
-                awaitConnectionsAtLeast(baseline + 3);
-            }
-            awaitConnectionsAtMost(baseline);
-        }
-
-        @Test
-        void eachPooledSessionHasItsOwnConnectionAndClosingReleasesThem() throws Exception {
-            var baseline = resetPeak();
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                sftp.writeFile(data("y"), "/own", "y.txt", true);
-                try (var first = sftp.readFile("/own", "y.txt"); var second = sftp.readFile("/own", "y.txt")) {
-                    // A shared session would put both on one connection | 공유 세션이면 둘이 연결 하나에 올라감
-                    assertEquals(baseline + 2, openConnections.get());
-                }
-                sftp.deleteFile("/own", "y.txt");
-            }
-            awaitConnectionsAtMost(baseline);
-        }
-
-        /** Spring Integration 6.4 미만은 SshClient 를 멈추지 않아 풀이 대신 멈춘다 — 남으면 스레드가 앱을 내린 뒤에도 살아 있다 */
-        @Test
-        void closingTheContextStopsTheSshClient() throws Exception {
-            org.apache.sshd.client.SshClient client;
-            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString()))) {
-                @SuppressWarnings("unchecked")
-                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<org.springframework.integration.sftp.session.SftpSession>) context
-                        .getBean("sftpSessionPool");
-                var session = pool.borrowObject();
-                client = (org.apache.sshd.client.SshClient) session.getClientInstance().getSession().getFactoryManager();
-                assertTrue(client.isStarted());
-                pool.returnObject(session);
-            }
-            assertFalse(client.isStarted());
-        }
-
-        @Test
-        void refusesUnknownOrChangedHostKeys() {
-            for (var file : List.of(emptyKnownHosts, wrongKnownHosts)) {
-                try (var context = context(Map.of("sftp.known-hosts-path", file.toString()))) {
-                    var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                    assertThrows(RuntimeException.class, () -> sftp.writeFile(data("x"), "/spring", "g.txt"), file.toString());
-                }
-            }
-            // No known_hosts and allow-unknown-hosts=false (the default): every connection is refused | 기본값은 모두 거부
-            try (var context = context(Map.of())) {
-                var sftp = context.getBean(SpringSftpFileManagerImpl.class);
-                assertThrows(RuntimeException.class, () -> sftp.writeFile(data("x"), "/spring", "g.txt"));
-            }
-            assertFalse(Files.exists(root.resolve("spring/g.txt")));
-        }
-
-        @Test
-        void needsAKeyOrAPassword() {
-            var e = assertThrows(Exception.class,
-                    () -> context(Map.of("sftp.password", "", "sftp.allow-unknown-hosts", true)).close());
-            assertTrue(causes(e).contains("sftp.private-key-path or sftp.password"), causes(e));
         }
     }
 }

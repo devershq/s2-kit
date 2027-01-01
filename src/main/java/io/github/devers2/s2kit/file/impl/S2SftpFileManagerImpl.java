@@ -49,7 +49,6 @@ import io.github.devers2.s2kit.support.S2StreamUtil;
 /**
  * s2's utilities
  * SFTP 파일 전송 서비스 파일 업로드, 다운로드, 삭제 및 디렉토리 생성 기능을 제공
- * (단, 엔터프라이즈 환경에서 안정성, 모니터링, 대용량 처리가 중요하다면 spring-integration-sftp 사용을 고려할 필요가 있음)
  *
  * @author devers2
  * @version 1.0

@@ -27,43 +27,39 @@ For more details, please refer to the 'LICENSE' file in the root directory.
    - License: Apache License 2.0
    - URL: [https://spring.io/projects/spring-framework](https://spring.io/projects/spring-framework)
 
-6. Spring Integration SFTP (Provided/Compile-only Dependency)
-   - License: Apache License 2.0
-   - URL: [https://spring.io/projects/spring-integration](https://spring.io/projects/spring-integration)
-
-7. Jakarta Servlet API (Provided/Compile-only Dependency)
+6. Jakarta Servlet API (Provided/Compile-only Dependency)
    - License: Eclipse Public License 2.0 (elected from EPL 2.0 or GPL 2.0 with Classpath Exception; see 'LICENSE-EPL-2.0')
    - URL: [https://github.com/jakartaee/servlet](https://github.com/jakartaee/servlet)
 
-8. Jakarta Server Pages API (Provided/Compile-only Dependency)
+7. Jakarta Server Pages API (Provided/Compile-only Dependency)
    - License: Eclipse Public License 2.0 (elected from EPL 2.0 or GPL 2.0 with Classpath Exception; see 'LICENSE-EPL-2.0')
    - URL: [https://github.com/jakartaee/pages](https://github.com/jakartaee/pages)
 
-9. AspectJ Weaver (Provided/Compile-only Dependency)
+8. AspectJ Weaver (Provided/Compile-only Dependency)
    - License: Eclipse Public License 2.0 (See 'LICENSE-EPL-2.0' for details)
    - URL: [https://eclipse.dev/aspectj/](https://eclipse.dev/aspectj/)
 
-10. JSR-305 Annotations (com.google.code.findbugs:jsr305) (Provided/Compile-only Dependency)
+9. JSR-305 Annotations (com.google.code.findbugs:jsr305) (Provided/Compile-only Dependency)
     - License: Apache License 2.0
     - URL: [https://github.com/findbugsproject/findbugs](https://github.com/findbugsproject/findbugs)
 
-11. Apache PDFBox (org.apache.pdfbox:pdfbox) (Provided/Compile-only Dependency; added by users of S2PdfUtil)
+10. Apache PDFBox (org.apache.pdfbox:pdfbox) (Provided/Compile-only Dependency; added by users of S2PdfUtil)
     - License: Apache License 2.0
     - URL: [https://pdfbox.apache.org/](https://pdfbox.apache.org/)
 
-12. QR Code Generator Library (io.nayuki.qrcodegen) (Bundled source; used for S2PdfUtil QR code stamps)
+11. QR Code Generator Library (io.nayuki.qrcodegen) (Bundled source; used for S2PdfUtil QR code stamps)
     - License: MIT License (See 'LICENSE-NAYUKI-QR-MIT' for details)
     - URL: [https://www.nayuki.io/page/qr-code-generator-library](https://www.nayuki.io/page/qr-code-generator-library)
 
-13. jsoup (org.jsoup:jsoup) (used by S2HtmlSanitizer)
+12. jsoup (org.jsoup:jsoup) (used by S2HtmlSanitizer)
     - License: MIT License (See 'LICENSE-MIT' for details)
     - URL: [https://jsoup.org/](https://jsoup.org/)
 
-14. Tiptap and ProseMirror (Bundled as META-INF/resources/s2-kit/js/vendor/tiptap.bundle.js; used by s2.editor.js)
+13. Tiptap and ProseMirror (Bundled as META-INF/resources/s2-kit/js/vendor/tiptap.bundle.js; used by s2.editor.js)
     - License: MIT License (full texts of all 34 bundled packages in 'vendor/tiptap.bundle.LICENSES.txt' next to the bundle)
     - URL: [https://tiptap.dev/](https://tiptap.dev/), [https://prosemirror.net/](https://prosemirror.net/)
 
-15. AWS SDK for Java 2.x (software.amazon.awssdk:s3, url-connection-client) (Provided/Compile-only Dependency; added by users of S2S3FileManagerImpl)
+14. AWS SDK for Java 2.x (software.amazon.awssdk:s3, url-connection-client) (Provided/Compile-only Dependency; added by users of S2S3FileManagerImpl)
     - License: Apache License 2.0
     - URL: [https://github.com/aws/aws-sdk-java-v2](https://github.com/aws/aws-sdk-java-v2)
 

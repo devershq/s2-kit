@@ -343,7 +343,6 @@ dependencies {
     compileOnly(libs.spring6.tx) // S2TransactionalFiles — 트랜잭션을 쓰는 Spring 앱에는 이미 있음
     compileOnly(libs.spring6.web) // Java 17 이상으로 개발하므로 Spring 6 및 Spring Boot 3 계열이 표준
     compileOnly(libs.spring6.webmvc) // S2StaticResourcesConfiguration(지문 주소로 정적 파일 내보내기) — Spring MVC 앱에서만 등록됨
-    compileOnly(libs.spring.integration.sftp)
     compileOnly(libs.jakarta.servlet.api) // Java 17 이상으로 개발하므로 jakarta 가 표준
     compileOnly(libs.jakarta.servlet.jsp) // Java 17 이상으로 개발하므로 jakarta 가 표준
     compileOnly(libs.aspectj.weaver)
@@ -371,7 +370,6 @@ dependencies {
     testImplementation(libs.spring6.web)
     testImplementation(libs.spring6.webmvc) // S2StaticResourcesConfiguration 시험
     testImplementation(libs.spring6.test) // MockMvc
-    testImplementation(libs.spring.integration.sftp) // SFTP 통합 시험 (SpringSftpConfig)
     testImplementation(libs.sshd.sftp) // SFTP 통합 시험용 내장 SSH 서버 (Apache MINA SSHD)
     testImplementation(libs.pdfbox) // S2PdfUtil 시험
     testImplementation(libs.imageio.webp) // S2PdfUtil WebP 시험
@@ -543,7 +541,6 @@ fun registerSpringTest(name: String, label: String, versions: Map<String, String
         useJUnitPlatform()
         filter {
             includeTestsMatching("io.github.devers2.s2kit.spring.*")
-            includeTestsMatching("io.github.devers2.s2kit.file.SftpIntegrationTest${'$'}Spring")
         }
     }
 }
@@ -551,14 +548,11 @@ fun registerSpringTest(name: String, label: String, versions: Map<String, String
 val spring60Test = registerSpringTest(
     "spring60Test", "Spring 6.0", mapOf(
         "org.springframework" to libs.versions.spring.framework.min.get(),
-        "org.springframework.integration" to libs.versions.spring.integration.min.get(),
-        "org.apache.sshd" to libs.versions.sshd.min.get(),
     )
 )
 val spring7Test = registerSpringTest(
     "spring7Test", "Spring 7", mapOf(
         "org.springframework" to libs.versions.spring.framework.get7().get(),
-        "org.springframework.integration" to libs.versions.spring.integration.get7().get(),
     )
 )
 

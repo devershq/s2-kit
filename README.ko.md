@@ -61,7 +61,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 
 ## ✨ 주요 유틸리티
 
-- **📁 파일 관리** — `FileManager`, `S2File`, `S2RemoteFile`을 통한 로컬 및 원격(SFTP/JSch, Spring) 파일 처리. `S2UploadQueue`는 대량·대용량
+- **📁 파일 관리** — `FileManager`, `S2File`, `S2RemoteFile`을 통한 로컬 및 원격(SFTP/JSch) 파일 처리. `S2UploadQueue`는 대량·대용량
   업로드를 백그라운드에서 보내고, 실패하면 멈춘 곳부터 이어서 다시 시도
 - **📄 페이징** — 목록/검색 UI를 위한 `S2PaginationInfo`, `S2PaginationTag`, `S2SearchVO`, 무한 스크롤용 키셋 페이지 처리(`S2Keyset`) 제공
 - **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`, `S2TransactionalFiles`(트랜잭션이 롤백되면 저장한 파일 삭제)
@@ -355,10 +355,9 @@ sftp.writeFile(inputStream, "/upload/2026", "report.pdf");          // 이름에
 ```
 
 - 기본값은 일반 파일 서버(4 vCPU / 8GB / 1Gbps, 앱 서버 2대, OpenSSH 기본 설정) 기준입니다. 연결은 최대 64개, 만든 직후 8개를
-  미리 열고, 신규 연결은 동시에 4개까지만 맺으므로 `sshd_config`를 바꾸지 않아도 됩니다. 값은 모두 바꿀 수 있습니다(생성자 인자,
-  Spring `sftp.*` 설정). 연결마다 SFTP 채널을 한 번에 하나만 열어 `MaxSessions`는 늘릴 필요가 없습니다.
+  미리 열고, 신규 연결은 동시에 4개까지만 맺으므로 `sshd_config`를 바꾸지 않아도 됩니다. 값은 모두 바꿀 수 있습니다(생성자 인자). 연결마다 SFTP 채널을 한 번에 하나만 열어 `MaxSessions`는 늘릴 필요가 없습니다.
 - 풀이 가득 차면 호출 측은 기다렸다가 실패하며, 최대치보다 많은 연결을 열지 않습니다.
-- 증상별로 무엇을 조절할지, 규모별 출발점, `sshd_config`와 Spring 설정: **[SFTP-GUIDE.ko.md](./SFTP-GUIDE.ko.md)**.
+- 증상별로 무엇을 조절할지, 규모별 출발점, `sshd_config`와 Spring 빈 예시: **[SFTP-GUIDE.ko.md](./SFTP-GUIDE.ko.md)**.
 
 #### S3·S3 호환 저장소 (`S2S3FileManagerImpl`)
 
@@ -649,7 +648,6 @@ s2-kit Version: 1.5.0 (2027-01-02)
 | `org.springframework:spring-tx` | 6.2.19 |
 | `org.springframework:spring-web` | 6.2.19 |
 | `org.springframework:spring-webmvc` | 6.2.19 |
-| `org.springframework.integration:spring-integration-sftp` | 6.5.10 |
 | `jakarta.servlet:jakarta.servlet-api` | 6.1.0 |
 | `jakarta.servlet.jsp:jakarta.servlet.jsp-api` | 4.0.0 |
 | `org.aspectj:aspectjweaver` | 1.9.27 |
