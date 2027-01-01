@@ -470,6 +470,7 @@ val jsTest by tasks.registering {
     val ci = providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.orElse(false)
     inputs.dir(testDir)
     inputs.dir(jsDir)
+    inputs.file(layout.projectDirectory.file("src/test/resources/josa-cases.json")) // 자바 시험과 함께 쓰는 사례
     outputs.file(stamp)
     doLast {
         val tests = testDir.asFile.listFiles()?.filter { it.name.endsWith(".test.mjs") }?.sortedBy { it.name }.orEmpty()
