@@ -5,10 +5,15 @@ Java·JS·Gradle 설정·문서를 수정했으면 완료 보고·커밋·push �
 Testcontainers 시험(`S3IntegrationTest`)은 **Podman** 으로 돈다(`~/.testcontainers.properties` 가 Podman 소켓을 가리킴 — DevTools2 s2-kit 설정이 맞춤). `docker` 명령이 없다는 것만으로 건너뛴다고 판단하지 말고 `podman info`·그 파일과 시험 결과의 skipped 수로 확인한다.
 
 ## 1. 버전·배포
-- 버전은 `build.gradle.kts` 만 바꾼다. `./gradlew test` 때 `S2BuildUtils` 가 `README` 의 버전·의존성 블록을 동기화한다.
-- `s2-util` 버전이 바뀌면 `gradle/libs.versions.toml` 의 `s2-util` 버전도 함께 바꾼다.
+- 버전은 `build.gradle.kts` 만 바꾼다. `./gradlew test` 때 `S2BuildUtils` 가 `README` 의 버전·의존성 블록을 동기화한다(`-SNAPSHOT` 번호는 적지 않음).
+- `s2-util` 의 새 버전이 배포되면 `gradle/libs.versions.toml` 의 `s2-util` 버전도 바꾼다. **배포된 번호만** 적는다(CI 는 배포본만 받는다).
+  정식 배포 전인 s2-util 기능을 쓰면 s2-util 스냅샷을 먼저 올리고 그 `-SNAPSHOT` 번호를 적었다가, s2-kit 을 정식으로 내기 전에 정식 번호로 바꾼다.
 - 사용자가 요청하지 않으면 배포 태스크(`publish`, `publishToCentralPortal` 등)를 실행하지 않는다.
-- 평소에는 `develop` 브랜치에서 commit·push 한다. `main` 은 Maven Central 배포본과 같아야 하므로, 사용자가 배포를 요청할 때만 `develop` 을 `main` 에 fast-forward 하고 버전 태그를 단다.
+- 평소에는 `develop` 브랜치에서 commit·push 한다. `main` 은 Maven Central 정식 배포본과 같아야 하므로, 사용자가 정식 배포를 요청할 때만 `develop` 을 `main` 에 fast-forward 하고 버전 태그를 단다.
+- **개발 중 번호는 `-SNAPSHOT`**(다음 정식 번호, 예: `1.5.0-SNAPSHOT`). 정식 배포 뒤 코드를 처음 바꿀 때 번호를 올린다.
+- 스냅샷 배포: CI 가 통과한 `develop` 에서 `./gradlew publishToMavenCentral`. 같은 번호를 덮어쓰고 포털 승인 없이 바로 올라가며, 90일 뒤 지워진다.
+- 정식 배포: `develop` 에서 `-SNAPSHOT` 을 떼고, 빌드가 바꾼 문서의 번호와 CHANGELOG 날짜까지 커밋 → `main` 에 fast-forward → `main` 에서 `./gradlew publishToMavenCentral` → 포털에서 승인 → 태그.
+- 브랜치가 다르거나, 정식인데 커밋하지 않은 변경이 있거나 스냅샷에 의존하면 빌드가 배포를 막는다. 네 저장소를 함께 낼 때는 s2-build-support → s2-util → s2-kit → s2-docflow 순서다.
 
 ## 2. composite build
 - `settings.gradle.kts` 의 `includeBuild("../s2-util")` 로 로컬 `s2-util` 소스가 그대로 빌드에 쓰인다.

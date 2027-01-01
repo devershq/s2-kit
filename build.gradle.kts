@@ -65,9 +65,14 @@ import io.github.devers2.buildsupport.S2BuildUtils
  * 현재 version 값으로 자동 동기화됩니다.
  * 하단 버전 고지(Version: x.x.x)의 경우, 기존 문서의 버전과 다를 때(버전 변경 시)
  * 새 버전 번호와 실행 당일의 릴리즈 날짜(YYYY-MM-DD)로 함께 자동 갱신됩니다.
+ * -SNAPSHOT 버전은 적지 않고 기존 번호를 둡니다.
  */
 group = "io.github.devers2.internal"
-version = "1.4.0"
+version = "1.5.0-SNAPSHOT"
+
+// 원격 저장소에 스냅샷(-SNAPSHOT)은 develop 에서만, 정식 번호는 커밋을 마친 main 에서만 올린다 — 어긋나면 S2BuildUtils 가 배포를 막는다
+extra["snapshotBranch"] = "develop"
+extra["releaseBranch"] = "main"
 
 // Shadow Plugin - Relocation 패키지 설정
 // ⚠️ 이 값을 설정해도 위 plugins{} 블록의 shadow alias가 함께 켜져 있지 않으면 아무 효과가 없다 (둘 다 켜야 함).
@@ -216,6 +221,13 @@ val projectActiveFeatures = extra["activeFeatures"] as Set<String>
  */
 fun RepositoryHandler.s2DependencyRepositories() {
     mavenCentral()
+    // 스냅샷(-SNAPSHOT)은 Central 의 따로 있는 저장소에서 받는다 (토큰 없음, 90일 뒤 지워짐)
+    maven("https://central.sonatype.com/repository/maven-snapshots/") {
+        mavenContent {
+            snapshotsOnly()
+            includeGroupByRegex("io\\.github\\.devers2(\\..+)?")
+        }
+    }
     maven("https://maven.pkg.github.com/devershq/packages") {
         name = "s2Packages"
         credentials {
@@ -269,6 +281,7 @@ S2BuildUtils.updateCopyright(
  *   ./gradlew publishToGitHubPackages    GitHub Packages(devershq/packages, 비공개 — 지울 수 있음). 인증: gpr.user / gpr.key(write:packages)
  *   ./gradlew publishToMavenCentral      Maven Central (Central Portal 업로드 후 포털에서 수동 배포 승인)
  *   ./gradlew publish -PpublishAll=true  두 곳 모두 (정말 필요할 때만)
+ * 스냅샷(-SNAPSHOT)은 develop 에서만, 정식 번호는 main 에서만 올라간다. 스냅샷은 같은 번호를 덮어쓰며, Central 에도 포털 승인 없이 바로 올라간다.
  * 의존하는 s2-core(gradle/libs.versions.toml 의 s2-util 버전)가 같은 곳에 먼저 올라가 있어야 받아 쓸 수 있다.
  */
 S2BuildUtils.configureLibraryPublishing(
