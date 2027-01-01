@@ -65,7 +65,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 - **📁 File Management** — Local and remote (SFTP/JSch, Spring) file operations via `FileManager`, `S2File`, `S2RemoteFile`;
   `S2UploadQueue` sends bulk and large uploads in the background with retries that resume
 - **📄 Pagination** — Ready-to-use `S2PaginationInfo`, `S2PaginationTag`, and `S2SearchVO` for list/search UIs, plus keyset pagination (`S2Keyset`) for infinite scroll
-- **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver` for Spring-based apps
+- **🍃 Spring Utilities** — `S2ContextUtil` (AOP join point parameters), `S2AnnotationResolver`, `S2TransactionalFiles` (deletes stored files when the transaction rolls back) for Spring-based apps
 - **🔧 General Helpers** — `S2RestApiUtil` (REST calls without Spring), `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ Data Structures** — `S2LruMap` (LRU cache backed by `LinkedHashMap`)
 - **📑 PDF Post-processing** — `S2PdfUtil`: text, page number, image and QR stamps, watermarks, PDF and image merging, page count and page images (Apache PDFBox, optional)
@@ -417,6 +417,32 @@ queue.submit(multipartFile.getInputStream(), "/upload/2026", storedName)
 - Large uploads (Spring and nginx settings, sizing the queue): [SFTP-GUIDE.md §8](./SFTP-GUIDE.md#8-large-uploads-hundreds-of-mb).
 - The queue is in memory: uploads unfinished at shutdown are lost, so record each result (for example a status column).
 
+#### Files that follow the transaction (`S2TransactionalFiles`)
+
+Stores a file inside a Spring transaction and deletes it when the transaction rolls back, so a failed upload leaves no
+files that the database does not know. Works with every `FileManager` (local, SFTP, S3).
+
+```java
+@Transactional(rollbackFor = Exception.class) // by default a checked exception such as IOException commits
+public void upload(List<MultipartFile> uploads) throws IOException {
+    for (MultipartFile upload : uploads) {
+        String storedName = S2Uuid.generateUuidV7().toString();
+        S2TransactionalFiles.writeFile(fileManager, upload.getInputStream(), "/upload/2027", storedName);
+        fileMapper.insert(storedName, upload.getOriginalFilename());
+    }
+}
+```
+
+- New files only: an existing file is refused (`S2FileExistsException`) and never touched. Give every file its own name,
+  such as a UUID.
+- Without a transaction on the calling thread it writes nothing and throws `IllegalStateException`. `@Async` methods and
+  `S2UploadQueue` run on other threads.
+- When it is unknown whether the commit succeeded (connection lost), the files are kept and their paths are logged. Files
+  that cannot be deleted are logged too.
+- The database connection stays in use while a file is sent. Send large files through `S2UploadQueue` instead.
+- A file can still stay behind when the process is killed, when the connection to the store is lost in the middle of a
+  write, and when only a savepoint (`Propagation.NESTED`) is rolled back.
+
 #### Messages for users (`S2Localizable`)
 
 Exception messages are English (for logs). Failures a user may see — an existing file, a full upload queue, a file too
@@ -640,6 +666,7 @@ dependencies {
     // Essential runtime dependencies for optional functionalities
     implementation 'com.google.code.findbugs:jsr305:3.0.2'
     implementation 'org.springframework:spring-context:6.2.19'
+    implementation 'org.springframework:spring-tx:6.2.19'
     implementation 'org.springframework:spring-web:6.2.19'
     implementation 'org.springframework:spring-webmvc:6.2.19'
     implementation 'org.springframework.integration:spring-integration-sftp:6.5.10'

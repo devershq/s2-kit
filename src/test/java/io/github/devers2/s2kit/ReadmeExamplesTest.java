@@ -2,6 +2,7 @@ package io.github.devers2.s2kit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,8 @@ import java.util.Map;
 import javax.crypto.SecretKey;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import io.github.devers2.s2kit.file.FileManager;
 import io.github.devers2.s2kit.file.impl.S2SftpFileManagerImpl;
@@ -22,8 +25,10 @@ import io.github.devers2.s2kit.pagination.S2Keyset;
 import io.github.devers2.s2kit.pagination.S2KeysetPage;
 import io.github.devers2.s2kit.pagination.S2PaginationInfo;
 import io.github.devers2.s2kit.pagination.vo.S2SearchVO;
+import io.github.devers2.s2kit.spring.S2TransactionalFiles;
 import io.github.devers2.s2kit.support.S2EncryptionUtil;
 import io.github.devers2.s2kit.support.S2HashUtil;
+import io.github.devers2.s2kit.support.S2Uuid;
 
 /**
  * The Java examples in README.md / README.ko.md, so they keep compiling against the real API.
@@ -94,6 +99,24 @@ class ReadmeExamplesTest {
         sftp.writeFile(inputStream, "/upload/2026", "report.pdf");
     }
 
+    interface FileMapper {
+        void insert(String storedName, String originalName);
+    }
+
+    /** Compiled, not run: see S2TransactionalFilesTest | 컴파일만 확인 (동작은 S2TransactionalFilesTest) */
+    @SuppressWarnings("unused")
+    record TransactionalUpload(FileManager fileManager, FileMapper fileMapper) {
+
+        @Transactional(rollbackFor = Exception.class)
+        public void upload(List<MultipartFile> uploads) throws IOException {
+            for (MultipartFile upload : uploads) {
+                String storedName = S2Uuid.generateUuidV7().toString();
+                S2TransactionalFiles.writeFile(fileManager, upload.getInputStream(), "/upload/2027", storedName);
+                fileMapper.insert(storedName, upload.getOriginalFilename());
+            }
+        }
+    }
+
     @Test
     void json() {
         record MyDto(String name) {
@@ -135,6 +158,7 @@ class ReadmeExamplesTest {
             assertTrue(text.contains("S2EncryptionUtil.keyFromBase64(System.getenv(\"APP_ENCRYPTION_KEY\"))"), readme);
             assertTrue(text.contains("keys.needsReencrypt(encrypted) ? keys.reencrypt(encrypted) : encrypted"), readme);
             assertTrue(text.contains("\"/etc/ssh/known_hosts_sftp\", false)"), readme);
+            assertTrue(text.contains("S2TransactionalFiles.writeFile(fileManager, upload.getInputStream(), \"/upload/2027\", storedName)"), readme);
             assertTrue(text.contains("S2JsonUtil.fromJson(json, MyDto.class)"), readme);
             assertTrue(text.contains("S2KeysetPage.of(rows, size, b -> keyset.cursor(b.regDt(), b.id()))"), readme);
             assertFalse(text.contains("getBean("), readme);

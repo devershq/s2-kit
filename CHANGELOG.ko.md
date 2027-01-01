@@ -6,9 +6,14 @@
 
 ## [Unreleased]
 
+### 추가
+
+- `S2TransactionalFiles.writeFile(fileManager, in, savePath, saveName)`: Spring 트랜잭션 안에서 새 파일을 저장하고, 롤백되면 지운다 — 실패한 업로드가 DB 에 기록이 없는 파일을 남기지 않는다.
+  모든 `FileManager`(로컬·SFTP·S3)에 쓸 수 있다. `spring-tx` 가 필요한데, Spring 트랜잭션을 쓰는 앱에는 이미 있다(README).
+
 ### 변경
 
-- `S2FileUtil.deleteQuietly` 가 `boolean` 을 돌려준다: 지우지 못한 항목이 있을 때만 `false`(지웠거나 원래 없었거나 `null` 이면 `true`).
+- ⚠️ `S2FileUtil.deleteQuietly` 가 `boolean` 을 돌려준다: 지우지 못한 항목이 있을 때만 `false`(지웠거나 원래 없었거나 `null` 이면 `true`).
   리턴 타입이 `void` 에서 바뀌어, 1.4.0 이하로 컴파일한 코드는 다시 컴파일해야 한다(소스는 고칠 필요 없음).
 
 ## [1.4.0] - 2026-12-31

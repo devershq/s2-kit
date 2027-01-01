@@ -327,6 +327,7 @@ dependencies {
     api(libs.s2.core)
     compileOnly(libs.jsr305) // JSR-305 (@Nullable 등 Spring 애너테이션 메타데이터 인식 및 Javadoc When.MAYBE 경고 방지)
     compileOnly(libs.spring6.context) // Java 17 이상으로 개발하므로 Spring 6 및 Spring Boot 3 계열이 표준
+    compileOnly(libs.spring6.tx) // S2TransactionalFiles — 트랜잭션을 쓰는 Spring 앱에는 이미 있음
     compileOnly(libs.spring6.web) // Java 17 이상으로 개발하므로 Spring 6 및 Spring Boot 3 계열이 표준
     compileOnly(libs.spring6.webmvc) // S2StaticResourcesConfiguration(지문 주소로 정적 파일 내보내기) — Spring MVC 앱에서만 등록됨
     compileOnly(libs.spring.integration.sftp)
@@ -353,6 +354,7 @@ dependencies {
     testImplementation(libs.jakarta.servlet.api) // S2PaginationTag 시험 (TagSupport)
     testImplementation(libs.jakarta.servlet.jsp)
     testImplementation(libs.spring6.context) // S2AnnotationResolver 시험
+    testImplementation(libs.spring6.tx) // S2TransactionalFiles 시험
     testImplementation(libs.spring6.web)
     testImplementation(libs.spring6.webmvc) // S2StaticResourcesConfiguration 시험
     testImplementation(libs.spring6.test) // MockMvc

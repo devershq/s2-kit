@@ -64,7 +64,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 - **📁 파일 관리** — `FileManager`, `S2File`, `S2RemoteFile`을 통한 로컬 및 원격(SFTP/JSch, Spring) 파일 처리. `S2UploadQueue`는 대량·대용량
   업로드를 백그라운드에서 보내고, 실패하면 멈춘 곳부터 이어서 다시 시도
 - **📄 페이징** — 목록/검색 UI를 위한 `S2PaginationInfo`, `S2PaginationTag`, `S2SearchVO`, 무한 스크롤용 키셋 페이지 처리(`S2Keyset`) 제공
-- **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`
+- **🍃 Spring 유틸리티** — Spring 기반 앱을 위한 `S2ContextUtil`(AOP 조인포인트 파라미터), `S2AnnotationResolver`, `S2TransactionalFiles`(트랜잭션이 롤백되면 저장한 파일 삭제)
 - **🔧 범용 헬퍼** — `S2RestApiUtil`(Spring 없이 REST 호출), `S2HashUtil`, `S2EncryptionUtil`, `S2ImageUtil`, `S2Canvas`, `S2HtmlSanitizer`, `S2WebPush`·`S2WebPushSender`, `S2Totp`, `S2RateLimiter`, `S2TypeUtil`, `S2CollectionUtil`, `S2StreamUtil`, `S2ServletUtil`, `S2QueryStringUtil`, `S2Uuid`
 - **🗂️ 자료구조** — `S2LruMap` (`LinkedHashMap` 기반 LRU 캐시)
 - **📑 PDF 후처리** — `S2PdfUtil`: 텍스트·쪽 번호·이미지·QR 스탬프, 워터마크, PDF·이미지 병합, 쪽 수 조회와 쪽 이미지 변환 (Apache PDFBox, 선택)
@@ -410,6 +410,30 @@ queue.submit(multipartFile.getInputStream(), "/upload/2026", storedName)
 - 대용량 업로드(Spring·nginx 설정, 큐 크기 정하기): [SFTP-GUIDE.ko.md 8절](./SFTP-GUIDE.ko.md#8-대용량-업로드-수백-mb).
 - 큐는 메모리에만 있어 종료 때 끝나지 않은 업로드는 사라집니다. 결과를 (상태 컬럼 등에) 기록하십시오.
 
+#### 트랜잭션을 따라가는 파일 (`S2TransactionalFiles`)
+
+Spring 트랜잭션 안에서 파일을 저장하고, 롤백되면 지웁니다. 실패한 업로드가 DB 에 기록이 없는 파일을 남기지 않습니다. 모든
+`FileManager`(로컬·SFTP·S3)에 쓸 수 있습니다.
+
+```java
+@Transactional(rollbackFor = Exception.class) // 기본 설정은 IOException 같은 체크 예외에 커밋함
+public void upload(List<MultipartFile> uploads) throws IOException {
+    for (MultipartFile upload : uploads) {
+        String storedName = S2Uuid.generateUuidV7().toString();
+        S2TransactionalFiles.writeFile(fileManager, upload.getInputStream(), "/upload/2027", storedName);
+        fileMapper.insert(storedName, upload.getOriginalFilename());
+    }
+}
+```
+
+- 새 파일만 씁니다. 이미 있는 파일은 거절하고(`S2FileExistsException`) 건드리지 않습니다. 파일마다 UUID 같은 다른 이름을 주십시오.
+- 호출한 스레드에 트랜잭션이 없으면 아무것도 쓰지 않고 `IllegalStateException` 을 던집니다. `@Async` 메서드와 `S2UploadQueue` 는
+  다른 스레드에서 돕니다.
+- 커밋됐는지 알 수 없으면(연결이 끊김) 파일을 지우지 않고 경로를 로그에 남깁니다. 지우지 못한 파일도 로그에 남깁니다.
+- 파일을 보내는 동안 DB 연결을 붙듭니다. 큰 파일은 `S2UploadQueue` 로 보내십시오.
+- 그래도 파일이 남을 수 있는 때: 프로세스가 강제로 끝났을 때, 쓰는 도중에 저장소 연결이 끊겼을 때, 저장점(`Propagation.NESTED`)까지만
+  롤백됐을 때.
+
 #### 사용자에게 보여 줄 문구 (`S2Localizable`)
 
 예외 메시지는 로그용으로 영어입니다. 사용자에게 보일 수 있는 실패(이미 있는 파일, 가득 찬 업로드 큐, 너무 큰 파일, 읽을 수 없는
@@ -625,6 +649,7 @@ dependencies {
     // 선택적 기능을 위한 필수 런타임 의존성
     implementation 'com.google.code.findbugs:jsr305:3.0.2'
     implementation 'org.springframework:spring-context:6.2.19'
+    implementation 'org.springframework:spring-tx:6.2.19'
     implementation 'org.springframework:spring-web:6.2.19'
     implementation 'org.springframework:spring-webmvc:6.2.19'
     implementation 'org.springframework.integration:spring-integration-sftp:6.5.10'

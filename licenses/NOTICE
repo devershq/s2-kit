@@ -23,7 +23,7 @@ For more details, please refer to the 'LICENSE' file in the root directory.
    - Includes jBCrypt: ISC License (See 'LICENSE-JBCRYPT-ISC' for details)
    - URL: [https://github.com/mwiede/jsch](https://github.com/mwiede/jsch)
 
-5. Spring Framework (spring-context, spring-web) (Provided/Compile-only Dependency)
+5. Spring Framework (spring-context, spring-tx, spring-web) (Provided/Compile-only Dependency)
    - License: Apache License 2.0
    - URL: [https://spring.io/projects/spring-framework](https://spring.io/projects/spring-framework)
 
