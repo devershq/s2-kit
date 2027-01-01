@@ -210,6 +210,9 @@ class SftpIntegrationTest {
 
         assertThrows(S2RuntimeException.class, () -> files.writeFile(failingAfter("partial"), savePath, "broken.txt"));
         assertFalse(Files.exists(localDir.resolve("broken.txt")), "a failed new upload must not leave a partial file");
+        // Large enough that answers to sent data are still pending when it breaks | 끊길 때 보낸 데이터의 응답이 아직 밀려 있을 만큼 큰 경우
+        assertThrows(S2RuntimeException.class, () -> files.writeFile(failingAfter("x".repeat(1_000_000)), savePath, "broken.txt"));
+        assertFalse(Files.exists(localDir.resolve("broken.txt")), "a large failed upload must not leave a partial file");
         assertEquals(2, files.writeFile(data("ok"), savePath, "broken.txt"), "the name must be free again");
         files.deleteFile(savePath, "broken.txt");
     }

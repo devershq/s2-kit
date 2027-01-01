@@ -310,7 +310,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         } finally {
             if (createdNewFile && session != null) {
                 // 로컬 구현처럼 불완전한 파일을 남기지 않는다 (남기면 다시 올릴 때 "이미 존재" 로 거부됨)
-                removeQuietly(session, channel, remoteFileFullPath);
+                removeQuietly(session, null, remoteFileFullPath);
             }
             release(session, channel);
         }
@@ -629,7 +629,8 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     }
 
     /**
-     * 실패한 업로드가 남긴 파일을 지운다. 감시 타이머가 채널을 끊었을 수 있으므로 그때는 새 채널을 연다. 실패는 기록만 한다.
+     * 실패한 업로드가 남긴 파일을 지운다. 전송하다 실패한 채널은 열려 있어도 보낸 데이터의 응답이 밀려 있어 다음 요청이 그 응답을 자기 것으로
+     * 읽으므로, 그때는 {@code channel} 에 null 을 주어 새 채널로 지운다. 실패는 기록만 한다.
      */
     private static void removeQuietly(Session session, ChannelSftp channel, String path) {
         ChannelSftp cleanup = null;

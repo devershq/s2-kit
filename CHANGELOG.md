@@ -22,6 +22,7 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
 
 - SFTP (`S2SftpFileManagerImpl`): when a slow server made a new connection take longer than the wait time (30 seconds by default), waiting requests
   took a healthy connection pool for a broken one and replaced it, which could open more connections than the limit.
+- SFTP (`S2SftpFileManagerImpl`): when a new upload broke off after about 100 KB or more had been sent, the incomplete file was left on the server. It is now deleted.
 
 ## [1.4.0] - 2026-12-31
 
