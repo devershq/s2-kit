@@ -61,7 +61,10 @@ public class SpringSftpFileManagerImpl implements FileManager {
     private final long downloadIdleMillis;
 
     /* 서버 응답을 기다리는 한도의 기본값 (밀리초) */
-    private static final long DEFAULT_RESPONSE_TIMEOUT_MILLIS = 60_000L;
+    private static final long DEFAULT_RESPONSE_TIMEOUT_MILLIS = 30_000L;
+
+    /* 데이터를 보내는 동안의 한도 (밀리초). 느린 회선에서는 마지막으로 읽은 데이터가 다 나갈 때까지 응답이 없으므로 더 길게 둔다 */
+    private static final long TRANSFER_TIMEOUT_MILLIS = 60_000L;
 
     private final long responseTimeoutMillis;
 
@@ -88,7 +91,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
     @Autowired
     public SpringSftpFileManagerImpl(GenericObjectPool<SftpSession> sessionPool,
             @Value("${sftp.download-idle-timeout-millis:60000}") long downloadIdleMillis,
-            @Value("${sftp.response-timeout-millis:60000}") long responseTimeoutMillis) {
+            @Value("${sftp.response-timeout-millis:30000}") long responseTimeoutMillis) {
         this.sessionPool = sessionPool;
         this.downloadIdleMillis = Math.max(1L, downloadIdleMillis);
         this.responseTimeoutMillis = Math.max(1L, responseTimeoutMillis);
@@ -194,7 +197,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
                 // 디렉토리가 없으면 생성 (saveName 에 하위 폴더가 있을 수 있으므로 대상 파일의 상위 폴더)
                 String remoteDir = S2RemotePaths.parentOf(remoteFileFullPath);
                 if (remoteDir != null) {
-                    createDirectoryIfNotExists(session, remoteDir);
+                    createDirectoryIfNotExists(session, remoteDir, wait);
                 }
 
                 // SftpSession.write replaces an existing file, so check first (same rule as the other managers) | write 는 기존 파일을 덮으므로 먼저 확인
@@ -207,6 +210,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
                 // 파일 업로드
                 createdNewFile = !overwrite;
                 session.write(countingInput, remoteFileFullPath);
+                wait.restart();
                 createdNewFile = false; // 전송 완료: 이후 실패해도 파일은 온전하다
                 // 실제 전송한 바이트 수 반환
                 fileSize = countingInput.getByteCount();
@@ -326,10 +330,12 @@ public class SpringSftpFileManagerImpl implements FileManager {
      *
      * @param session sftp 세션
      * @param path    생성할 디렉토리 경로
+     * @param wait    응답 대기 감시 (폴더마다 새로 잰다)
      */
-    private void createDirectoryIfNotExists(SftpSession session, String path) {
+    private void createDirectoryIfNotExists(SftpSession session, String path, ResponseWait wait) {
         try {
             for (String folder : S2RemotePaths.withParents(path)) {
+                wait.restart();
                 if (!session.exists(folder)) {
                     try {
                         session.mkdir(folder);
@@ -369,7 +375,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
             wait = new ResponseWait(session, responseTimeoutMillis);
             String remoteDir = S2RemotePaths.parentOf(target);
             if (remoteDir != null) {
-                createDirectoryIfNotExists(session, remoteDir);
+                createDirectoryIfNotExists(session, remoteDir, wait);
             }
             if (!overwrite && session.exists(target)) {
                 usable = true;
@@ -393,6 +399,7 @@ public class SpringSftpFileManagerImpl implements FileManager {
                     session.write(in, part);
                 }
             }
+            wait.restart();
             long size = client.stat(part).getSize();
             if (size != sourceSize) {
                 session.remove(part); // 어긋난 부분 파일은 이어 쓰면 안 되므로 지운다
@@ -475,19 +482,30 @@ public class SpringSftpFileManagerImpl implements FileManager {
         private final ScheduledFuture<?> check;
         private volatile long sinceMillis = System.currentTimeMillis();
         private volatile boolean readingSource;
+        private volatile boolean transferring;
         private volatile boolean aborted;
 
         ResponseWait(SftpSession session, long timeoutMillis) {
             this.check = S2TransferWatchdog.scheduleCheck(() -> {
-                if (!aborted && !readingSource && System.currentTimeMillis() - sinceMillis >= timeoutMillis) {
+                if (!aborted && !readingSource && System.currentTimeMillis() - sinceMillis >= (transferring
+                        ? Math.max(TRANSFER_TIMEOUT_MILLIS, timeoutMillis)
+                        : timeoutMillis)) {
                     aborted = true;
-                    logger.warn("The SFTP server did not answer for {}ms; closing the connection", timeoutMillis);
+                    logger.warn("The SFTP server did not answer for {}ms; closing the connection",
+                            System.currentTimeMillis() - sinceMillis);
                     S2TransferWatchdog.runCleanup(() -> session.getClientInstance().getSession().close(true));
                 }
             }, Math.min(30_000L, timeoutMillis / 4));
         }
 
+        /** 다음 요청을 새로 잰다. */
+        void restart() {
+            sinceMillis = System.currentTimeMillis();
+            transferring = false;
+        }
+
         void beginSourceRead() {
+            transferring = true;
             readingSource = true;
         }
 

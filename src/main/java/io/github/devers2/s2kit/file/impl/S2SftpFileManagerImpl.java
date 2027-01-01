@@ -85,11 +85,12 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     private static final long TRANSFER_IDLE_CHECK_INTERVAL_MILLIS = 30_000L; // 30초마다 idle 여부 점검
 
     /*
-     * 서버 응답을 기다리는 한도(밀리초). 업로드뿐 아니라 확인·삭제·폴더 생성에도 적용한다. 서버가 연결 유지 확인에는 답하면서 파일 작업만
+     * 확인·삭제·폴더 생성처럼 짧은 요청이 서버 응답을 기다리는 한도(밀리초). 데이터를 보내는 동안은 원본이 느린 시간도 섞이므로
+     * TRANSFER_IDLE_MILLIS 로 더 길게 둔다. 서버가 연결 유지 확인에는 답하면서 파일 작업만
      * 멈추면(저장 장치 고장 등) SSH 연결은 끊기지 않아, 이 한도가 없으면 요청이 끝나지 않는다.
-     * 시스템 프로퍼티로 오버라이드 가능: -Ds2.sftp.responseTimeoutMs=30000
+     * 시스템 프로퍼티로 오버라이드 가능: -Ds2.sftp.responseTimeoutMs=10000
      */
-    private final long responseTimeoutMillis = Math.max(1L, Long.getLong("s2.sftp.responseTimeoutMs", TRANSFER_IDLE_MILLIS));
+    private final long responseTimeoutMillis = Math.max(1L, Long.getLong("s2.sftp.responseTimeoutMs", 30_000L));
 
     private final JschSessionFactory jschSessionFactory;
 
@@ -269,13 +270,13 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             session = jschSessionFactory.getSession();
             channel = (ChannelSftp) session.openChannel("sftp");
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
-            // 마지막 진행(count()) 이후 responseTimeoutMillis 동안 진행이 없으면(정말로 멈춘 전송) 감시 타이머가 채널을
+            // 마지막 진행(count()) 이후 TRANSFER_IDLE_MILLIS 동안 진행이 없으면(정말로 멈춘 전송) 감시 타이머가 채널을
             // 강제로 끊는다. 느리더라도 계속 진행 중인 정상 업로드는 count()가 계속 호출되어 끊기지 않는다.
             monitor.touch();
             watchdog = startResponseWatchdog(channel, monitor);
 
             // 디렉토리 존재 여부 확인 및 생성 (TTL 캐시로 네트워크 호출 최소화)
-            ensureRemoteDir(channel, remoteDir);
+            ensureRemoteDir(channel, remoteDir, monitor);
 
             // 기존 파일 존재 여부 확인
             if (!overwrite && exists(channel, remoteFileFullPath)) {
@@ -476,9 +477,11 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
      *
      * @param channel SFTP 채널 객체
      * @param path    생성할 디렉토리 경로
+     * @param monitor 응답 대기 시간을 재는 모니터 (폴더마다 새로 잰다)
      */
-    private void createDirectoryIfNotExists(ChannelSftp channel, String path) throws Exception {
+    private void createDirectoryIfNotExists(ChannelSftp channel, String path, SizeTrackingMonitor monitor) throws Exception {
         for (var folder : S2RemotePaths.withParents(path)) {
+            monitor.touch();
             // lstat 으로 존재 여부만 확인한다. cd()는 채널의 현재 작업 디렉토리를 바꾸는 부작용이 있어
             // 이후 상대경로 기반의 exists()/put() 호출이 엉뚱한 위치를 가리키게 될 수 있으므로 사용하지 않는다.
             if (!exists(channel, folder)) {
@@ -508,7 +511,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                 throw e;
             }
             createdDirs.remove(dir);
-            ensureRemoteDir(channel, dir);
+            ensureRemoteDir(channel, dir, monitor);
             channel.put(in, literal(path), monitor, mode);
         }
     }
@@ -516,12 +519,12 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     /**
      * 대상 파일의 폴더가 없으면 만든다 (TTL 캐시로 네트워크 호출 최소화).
      */
-    private void ensureRemoteDir(ChannelSftp channel, String remoteDir) {
+    private void ensureRemoteDir(ChannelSftp channel, String remoteDir, SizeTrackingMonitor monitor) {
         if (remoteDir == null || isDirCached(remoteDir)) {
             return;
         }
         try {
-            createDirectoryIfNotExists(channel, remoteDir);
+            createDirectoryIfNotExists(channel, remoteDir, monitor);
             putDirCache(remoteDir);
         } catch (Exception e) {
             if (logger.isErrorEnabled()) {
@@ -564,7 +567,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
             monitor.touch();
             watchdog = startResponseWatchdog(channel, monitor);
-            ensureRemoteDir(channel, S2RemotePaths.parentOf(target));
+            ensureRemoteDir(channel, S2RemotePaths.parentOf(target), monitor);
 
             if (!overwrite && exists(channel, target)) {
                 throw new S2FileExistsException("Remote file already exists: " + target, null,
@@ -684,10 +687,12 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         private long totalBytesTransferred = 0L;
         // count()가 실제로 바이트를 전송할 때마다 갱신된다 (전송 idle 감시용 - 아래 startResponseWatchdog 참고)
         private volatile long lastProgressAtMillis = System.currentTimeMillis();
+        private volatile boolean transferring;
 
         @Override
         public void init(int op, String src, String dest, long max) {
             lastProgressAtMillis = System.currentTimeMillis();
+            transferring = true;
         }
 
         @Override
@@ -700,6 +705,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         @Override
         public void end() {
             touch(); // 전송 뒤의 확인 명령은 여기서부터 잰다
+            transferring = false;
         }
 
         /** 지금부터 다시 잰다. */
@@ -709,6 +715,10 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
 
         long getTotalBytesTransferred() {
             return totalBytesTransferred;
+        }
+
+        boolean isTransferring() {
+            return transferring;
         }
 
         long getLastProgressAtMillis() {
@@ -730,7 +740,9 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
      */
     private ScheduledFuture<?> startResponseWatchdog(ChannelSftp channel, SizeTrackingMonitor monitor) {
         return scheduleCheck(() -> {
-            if (System.currentTimeMillis() - monitor.getLastProgressAtMillis() >= responseTimeoutMillis
+            if (System.currentTimeMillis() - monitor.getLastProgressAtMillis() >= (monitor.isTransferring()
+                    ? Math.max(TRANSFER_IDLE_MILLIS, responseTimeoutMillis)
+                    : responseTimeoutMillis)
                     && channel.isConnected()) {
                 runCleanup(() -> {
                     try {

@@ -23,7 +23,7 @@
 | 동시 신규 연결 | 생성자 `maxConcurrentConnects` 또는 JVM 옵션 `-Ds2.sftp.maxConcurrentConnects` | `sftp.pool.max-concurrent-connects` | 4 | 앱 2대 × 4 = 8 < `MaxStartups` 첫 값 10 → 서버가 연결을 무작위로 끊지 않음 |
 | 연결을 기다리는 시간 | 생성자 `sessionMaxWaitMillis` | `sftp.pool.max-wait-millis` | 30초 / 10초 | 넘으면 재시도(최대 3번) 후 실패 |
 | 연결·인증 제한 시간 | (`sessionMaxWaitMillis` 와 같음) | `sftp.timeout-millis` | 30초 | |
-| 서버 응답 대기 한도 | (시스템 프로퍼티 `s2.sftp.responseTimeoutMs`) | `sftp.response-timeout-millis` | 60초 | 지나면 그 연결을 버리고 요청을 실패시킨다 |
+| 서버 응답 대기 한도 | (시스템 프로퍼티 `s2.sftp.responseTimeoutMs`) | `sftp.response-timeout-millis` | 30초 | 지나면 그 연결을 버리고 요청을 실패시킨다. 데이터를 보내는 동안은 60초 |
 | 큐 동시 전송 수 | `S2UploadQueue.Builder.concurrency` | | 8 | 큐가 풀의 일부만 써서 화면 요청도 연결을 얻음 |
 | 큐 대기 상한 | `maxQueued` | | 1000 | 넘으면 바로 거절 (`RejectedExecutionException`) |
 | 임시 디스크 여유 | `minFreeDiskBytes` | | 1GB | 임시 파일이 앱 서버 디스크를 채우지 않음 |
@@ -105,7 +105,7 @@ sftp:
   private-key-path: /keys/id_ed25519
   known-hosts-path: /etc/ssh/known_hosts_sftp
   timeout-millis: 30000          # 연결·인증 제한 시간
-  response-timeout-millis: 60000 # 서버 응답 대기 한도
+  response-timeout-millis: 30000 # 서버 응답 대기 한도
   pool:
     max-total: 64                # 최대 연결 수 (기본값 64, 생략 가능)
     max-idle: 32

@@ -23,7 +23,7 @@
 - SFTP(`S2SftpFileManagerImpl`): 서버가 느려 새 연결을 맺는 데 대기 시간(기본 30초)보다 오래 걸리면, 기다리던 요청이 멀쩡한 연결 풀을 고장으로 보고 새로 만들어
   상한보다 많이 연결할 수 있던 문제.
 - SFTP(`S2SftpFileManagerImpl`): 새 파일을 100KB 쯤 넘게 보낸 뒤 끊기면 쓰다 만 파일이 서버에 남던 문제. 이제 지운다.
-- SFTP(`S2SftpFileManagerImpl`·`SpringSftpFileManagerImpl`): 서버가 연결은 둔 채 답하지 않으면 확인·삭제·폴더 만들기 요청이 오래 멈추던 문제. 이제 60초 뒤 실패한다
+- SFTP(`S2SftpFileManagerImpl`·`SpringSftpFileManagerImpl`): 서버가 연결은 둔 채 답하지 않으면 확인·삭제·폴더 만들기 요청이 오래 멈추던 문제. 이제 약 30초 뒤 실패한다
   (`-Ds2.sftp.responseTimeoutMs`, Spring 용은 `sftp.response-timeout-millis`). Spring 용은 실패한 연결을 풀에 돌려주지 않고 버린다.
 
 ## [1.4.0] - 2026-12-31

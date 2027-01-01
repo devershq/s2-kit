@@ -23,7 +23,7 @@ only defaults; every one can be set under the names below (examples in section 6
 | Parallel new connections | constructor `maxConcurrentConnects` or JVM option `-Ds2.sftp.maxConcurrentConnects` | `sftp.pool.max-concurrent-connects` | 4 | 2 app servers × 4 = 8 < first `MaxStartups` value 10, so the server does not drop connections at random |
 | Wait for a connection | constructor `sessionMaxWaitMillis` | `sftp.pool.max-wait-millis` | 30s / 10s | Then retried (up to 3 times) and failed |
 | Connect and auth timeout | (same as `sessionMaxWaitMillis`) | `sftp.timeout-millis` | 30s | |
-| Server response limit | (system property `s2.sftp.responseTimeoutMs`) | `sftp.response-timeout-millis` | 60s | After this, the connection is dropped and the request fails |
+| Server response limit | (system property `s2.sftp.responseTimeoutMs`) | `sftp.response-timeout-millis` | 30s | After this, the connection is dropped and the request fails. While data is being sent, 60s |
 | Queue parallel transfers | `S2UploadQueue.Builder.concurrency` | | 8 | The queue uses part of the pool, so page requests still get connections |
 | Queue limit | `maxQueued` | | 1000 | More are rejected at once (`RejectedExecutionException`) |
 | Free temp disk | `minFreeDiskBytes` | | 1GB | Temp files cannot fill the app server disk |
@@ -115,7 +115,7 @@ sftp:
   private-key-path: /keys/id_ed25519
   known-hosts-path: /etc/ssh/known_hosts_sftp
   timeout-millis: 30000          # connect and auth timeout
-  response-timeout-millis: 60000 # server response limit
+  response-timeout-millis: 30000 # server response limit
   pool:
     max-total: 64                # max connections (default 64, may be omitted)
     max-idle: 32
