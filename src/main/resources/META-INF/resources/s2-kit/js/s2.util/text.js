@@ -78,6 +78,9 @@ const JOSA_RULES = (() => {
   rule = r('으로', '로', true, '(으)로');
   rules['으로'] = rule;
   rules['로'] = rule;
+  rule = r('으로부터', '로부터', true, '(으)로부터');
+  rules['으로부터'] = rule;
+  rules['로부터'] = rule;
   rule = r('이나', '나', false, '(이)나');
   rules['이나'] = rule;
   rules['나'] = rule;
@@ -102,11 +105,39 @@ const JOSA_RULES = (() => {
   rule = r('이라', '라', false, '(이)라');
   rules['이라'] = rule;
   rules['라'] = rule;
+  rule = r('이라고', '라고', false, '(이)라고');
+  rules['이라고'] = rule;
+  rules['라고'] = rule;
+  rule = r('이랑', '랑', false, '(이)랑');
+  rules['이랑'] = rule;
+  rules['랑'] = rule;
   rule = r('의', '의', false, '의');
   rules['의'] = rule;
 
   return Object.freeze(rules);
 })();
+
+/**
+ * 빗금으로 적은 조사 쌍('이/가', '로/으로')의 규칙. 빗금이 없으면 undefined.
+ * 표에 없는 쌍은 '이'·'으' 가 더 붙은 쪽을 받침 뒤의 형태로 본다(이라는/라는, 으로서/로서).
+ */
+const pairRule = (josa) => {
+  const slashIdx = josa.indexOf('/');
+  if (slashIdx === -1) return undefined;
+  const first = josa.substring(0, slashIdx);
+  const second = josa.substring(slashIdx + 1);
+  const known = JOSA_RULES[first];
+  if (known && known === JOSA_RULES[second]) return known;
+
+  const firstIsBatchim = first.endsWith(second) || (!second.endsWith(first) && S2Util.hasBatchim(first));
+  const batchim = firstIsBatchim ? first : second;
+  return {
+    batchim,
+    noBatchim: firstIsBatchim ? second : first,
+    rieulSpecial: batchim.startsWith('으'),
+    dualForm: josa
+  };
+};
 
 /** 낱말 끝 글자의 정보 (조사를 고를 때 쓴다) */
 const lastCharOf = (word, trimmedWord) => {
@@ -253,7 +284,7 @@ export const textPart = {
    * Java S2StringUtil.appendJosa()와 동일한 로직의 JavaScript 포팅.
    *
    * @param {string} word 대상 단어
-   * @param {string} josa 적용할 조사
+   * @param {string} josa 적용할 조사. 하나만 적어도 되고('이'), 쌍으로 적어도 된다('이/가')
    * @returns {string} 조사가 결합된 문자열
    */
   appendJosa(word, josa) {
@@ -270,7 +301,7 @@ export const textPart = {
 
     const target = S2Util._resolveTargetChar(word);
     const trimmed = target ? target.trimmedWord : word.trim();
-    const rule = JOSA_RULES[josa];
+    const rule = JOSA_RULES[josa] ?? pairRule(josa);
 
     if (target && (target.isKorean || target.isNumber)) {
       const wordHasBatchim = target.isKorean
@@ -290,21 +321,6 @@ export const textPart = {
         }
 
         return trimmed + targetJosa;
-      }
-
-      const slashIdx = josa.indexOf('/');
-      if (slashIdx !== -1) {
-        const first = josa.substring(0, slashIdx);
-        const second = josa.substring(slashIdx + 1);
-        const firstHasBatchim = S2Util.hasBatchim(first);
-        const picked = wordHasBatchim
-          ? firstHasBatchim
-            ? first
-            : second
-          : firstHasBatchim
-            ? second
-            : first;
-        return trimmed + picked;
       }
 
       return trimmed + josa;

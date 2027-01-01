@@ -52,6 +52,35 @@ test('josa follows the last syllable or digit', () => {
   assert.ok(!S2Util.hasBatchim('바'));
 });
 
+test('josa written as a pair picks the same form as a single one', () => {
+  // [받침 뒤, 받침 없는 말 뒤, 판별 못 하는 말 뒤] — ㄹ 받침 뒤에는 '으' 로 시작하는 조사만 받침 없는 형태를 쓴다
+  const pairs = [
+    ['을', '를', '을(를)'],
+    ['이', '가', '이(가)'],
+    ['은', '는', '은(는)'],
+    ['과', '와', '과(와)'],
+    ['으로', '로', '(으)로'],
+    ['으로부터', '로부터', '(으)로부터'],
+    ['이나', '나', '(이)나'],
+    ['이라고', '라고', '(이)라고'],
+    ['이랑', '랑', '(이)랑']
+  ];
+  for (const [batchim, noBatchim, dual] of pairs) {
+    for (const josa of [`${batchim}/${noBatchim}`, `${noBatchim}/${batchim}`, batchim, noBatchim]) {
+      assert.equal(S2Util.appendJosa('부산', josa), `부산${batchim}`, josa);
+      assert.equal(S2Util.appendJosa('제주', josa), `제주${noBatchim}`, josa);
+      assert.equal(S2Util.appendJosa('서울', josa), `서울${batchim.startsWith('으') ? noBatchim : batchim}`, josa);
+      assert.equal(S2Util.appendJosa('API', josa), `API${dual}`, josa);
+    }
+  }
+  // 표에 없는 쌍
+  for (const josa of ['이라는/라는', '라는/이라는']) {
+    assert.equal(S2Util.formatMessage(`{0|${josa}} {1|${josa}}`, '부산', '제주'), '부산이라는 제주라는');
+  }
+  assert.equal(S2Util.formatMessage('{0|으로서/로서} {1|으로서/로서} {2|으로서/로서}', '부산', '서울', '제주'), '부산으로서 서울로서 제주로서');
+  assert.equal(S2Util.appendJosa('부산', '의'), '부산의');
+});
+
 test('byteLength and truncateBytes count EUC-KR or UTF-8 bytes', () => {
   assert.equal(S2Util.byteLength('가a', 'EUC-KR'), 3);
   assert.equal(S2Util.byteLength('가a', 'UTF-8'), 4);

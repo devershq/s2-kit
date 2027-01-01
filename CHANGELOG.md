@@ -25,6 +25,8 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
 - SFTP (`S2SftpFileManagerImpl`): when a new upload broke off after about 100 KB or more had been sent, the incomplete file was left on the server. It is now deleted.
 - SFTP (`S2SftpFileManagerImpl`, `SpringSftpFileManagerImpl`): when a server kept the connection but stopped answering, checks, deletes and folder creation hung for a long time. They now fail after about 30 seconds
   (`-Ds2.sftp.responseTimeoutMs`; for the Spring one `sftp.response-timeout-millis`). The Spring one also drops a failed connection instead of returning it to the pool.
+- `S2Util.appendJosa`, `formatMessage`: a particle written as a pair with a slash (`이/가`, `과/와`, `으로/로`) came out as the opposite form (책가, 부산로). A single particle (`으로`) was already right.
+  `(이)랑`, `(으)로부터` and `(이)라고` are now also picked from a single particle, as `S2StringUtil` does on the server.
 
 ## [1.4.0] - 2026-12-31
 

@@ -25,6 +25,8 @@
 - SFTP(`S2SftpFileManagerImpl`): 새 파일을 100KB 쯤 넘게 보낸 뒤 끊기면 쓰다 만 파일이 서버에 남던 문제. 이제 지운다.
 - SFTP(`S2SftpFileManagerImpl`·`SpringSftpFileManagerImpl`): 서버가 연결은 둔 채 답하지 않으면 확인·삭제·폴더 만들기 요청이 오래 멈추던 문제. 이제 약 30초 뒤 실패한다
   (`-Ds2.sftp.responseTimeoutMs`, Spring 용은 `sftp.response-timeout-millis`). Spring 용은 실패한 연결을 풀에 돌려주지 않고 버린다.
+- `S2Util.appendJosa`·`formatMessage`: 조사를 `이/가`·`과/와`·`으로/로` 처럼 빗금 쌍으로 적으면 받침과 반대로 고르던 문제(책가, 부산로). 하나만 적은 조사(`으로`)는 전에도 맞았다.
+  `(이)랑`·`(으)로부터`·`(이)라고` 는 이제 하나만 적어도 고른다(서버의 `S2StringUtil` 과 같음).
 
 ## [1.4.0] - 2026-12-31
 
