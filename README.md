@@ -84,7 +84,7 @@ Add the following dependency to your `build.gradle` or `pom.xml`.
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2.internal:s2-kit:1.4.0'
+    implementation 'io.github.devers2.internal:s2-kit:1.5.0'
 }
 ```
 
@@ -94,7 +94,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 ```
 
@@ -107,10 +107,10 @@ Depending on your application's requirements, you can optionally include compani
 
 | Module | Type & Coordinates | Key Features & Purpose |
 | :--- | :--- | :--- |
-| **`s2-validator`** | Library<br>`io.github.devers2:s2-validator:2.3.0` | **Cross-Platform Dynamic Validator**<br>• Author validation rules once in Java and synchronize seamlessly with client-side JavaScript (`s2.validator.js`).<br>• 30+ built-in rules (email, phone, date, etc.) with smart Korean particle interpolation (`{0|은/는}`).<br>• Fluent chaining API, conditional validation (`when`/`and`), nested/collection object validation.<br>• Seamless Spring MVC integration via `S2BindValidator` (`BindingResult`). |
-| **`s2-validator-plugin`** | Gradle Plugin<br>`id 'io.github.devers2.validator' version '2.3.0'` | **Compile-Time Field Validation** *(Optional companion for `s2-validator`)*<br>• AST-based static analysis during build (`compileJava`).<br>• Inspects `.field("fieldName")` in `S2Validator.<DTO>builder()` to verify fields exist on the target DTO class, preventing field mismatches or refactoring regressions before runtime.<br>• Zero configuration required (Gradle only). |
-| **`s2-jpa`** | Library<br>`io.github.devers2:s2-jpa:2.3.0` | **Dynamic JPQL Query Builder**<br>• Template-based dynamic query construction using `S2Jpql` with `{{=key}}` placeholders.<br>• Fluent conditional parameter and clause binding (`bindClause`, `bindParameter`, `bindOrderBy`).<br>• Safe LIKE search with `LikeMode` (ANYWHERE, START, END) preventing injection. |
-| **`s2-util`** *(Bundle)* | Library<br>`io.github.devers2:s2-util:2.3.0` | **Do not combine with s2-kit.**<br>• The bundle carries the `s2-core` classes inside its JAR, so they would sit on the classpath twice next to the `s2-core` that `s2-kit` brings.<br>• With `s2-kit`, add the individual modules above (`s2-validator`, `s2-jpa`). |
+| **`s2-validator`** | Library<br>`io.github.devers2:s2-validator:2.4.0` | **Cross-Platform Dynamic Validator**<br>• Author validation rules once in Java and synchronize seamlessly with client-side JavaScript (`s2.validator.js`).<br>• 30+ built-in rules (email, phone, date, etc.) with smart Korean particle interpolation (`{0|은/는}`).<br>• Fluent chaining API, conditional validation (`when`/`and`), nested/collection object validation.<br>• Seamless Spring MVC integration via `S2BindValidator` (`BindingResult`). |
+| **`s2-validator-plugin`** | Gradle Plugin<br>`id 'io.github.devers2.validator' version '2.4.0'` | **Compile-Time Field Validation** *(Optional companion for `s2-validator`)*<br>• AST-based static analysis during build (`compileJava`).<br>• Inspects `.field("fieldName")` in `S2Validator.<DTO>builder()` to verify fields exist on the target DTO class, preventing field mismatches or refactoring regressions before runtime.<br>• Zero configuration required (Gradle only). |
+| **`s2-jpa`** | Library<br>`io.github.devers2:s2-jpa:2.4.0` | **Dynamic JPQL Query Builder**<br>• Template-based dynamic query construction using `S2Jpql` with `{{=key}}` placeholders.<br>• Fluent conditional parameter and clause binding (`bindClause`, `bindParameter`, `bindOrderBy`).<br>• Safe LIKE search with `LikeMode` (ANYWHERE, START, END) preventing injection. |
+| **`s2-util`** *(Bundle)* | Library<br>`io.github.devers2:s2-util:2.4.0` | **Do not combine with s2-kit.**<br>• The bundle carries the `s2-core` classes inside its JAR, so they would sit on the classpath twice next to the `s2-core` that `s2-kit` brings.<br>• With `s2-kit`, add the individual modules above (`s2-validator`, `s2-jpa`). |
 
 **Example Dependency Setup (Gradle):**
 
@@ -119,12 +119,12 @@ Depending on your application's requirements, you can optionally include compani
 plugins {
     id 'java'
     // [Optional] Compile-time field validation plugin for S2Validator (Gradle only, declared separately from libraries)
-    id 'io.github.devers2.validator' version '2.3.0'
+    id 'io.github.devers2.validator' version '2.4.0'
 }
 
 dependencies {
     // Base: s2-kit (s2-core is included automatically)
-    implementation 'io.github.devers2.internal:s2-kit:1.4.0'
+    implementation 'io.github.devers2.internal:s2-kit:1.5.0'
 
     // [Optional] PDF stamps, page numbers and merging (S2PdfUtil)
     // implementation 'org.apache.pdfbox:pdfbox:3.0.8'
@@ -133,10 +133,10 @@ dependencies {
     // implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
 
     // [Optional] Server & Client Unified Validation
-    implementation 'io.github.devers2:s2-validator:2.3.0'
+    implementation 'io.github.devers2:s2-validator:2.4.0'
 
     // [Optional] Dynamic JPQL Queries
-    implementation 'io.github.devers2:s2-jpa:2.3.0'
+    implementation 'io.github.devers2:s2-jpa:2.4.0'
 
     // ⚠️ Not the s2-util bundle: it carries s2-core inside and would overlap with s2-kit
 }
@@ -149,7 +149,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 
 
@@ -157,14 +157,14 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-validator</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 
 <!-- [Optional] s2-jpa -->
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-jpa</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
@@ -651,34 +651,29 @@ This library is provided under the **Apache License 2.0**. You are free to use, 
 
 ---
 
-s2-kit Version: 1.4.0 (2026-12-26)
+s2-kit Version: 1.5.0 (2027-01-02)
 
 [//]: # 'S2_DEPS_INFO_START'
 
 ---
 
-**To use certain functionalities (e.g., S2BindValidator), the end-user project must explicitly add the following dependencies to be available at runtime.** Failure to include these dependencies will result in a `java.lang.NoClassDefFoundError` at runtime.
+**Libraries for optional features** — each one is needed only when you use a feature that depends on it; everything else works without it. If your application already has the library (including through a Spring Boot starter or the servlet container), keep that version instead of adding it again. The versions below are the ones this library was built with; changing your application's Spring to match them can keep the application from starting.
 
-**[For Gradle Users]**
-
-```groovy
-dependencies {
-    // Essential runtime dependencies for optional functionalities
-    implementation 'com.google.code.findbugs:jsr305:3.0.2'
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework:spring-tx:6.2.19'
-    implementation 'org.springframework:spring-web:6.2.19'
-    implementation 'org.springframework:spring-webmvc:6.2.19'
-    implementation 'org.springframework.integration:spring-integration-sftp:6.5.10'
-    implementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
-    implementation 'jakarta.servlet.jsp:jakarta.servlet.jsp-api:4.0.0'
-    implementation 'org.aspectj:aspectjweaver:1.9.27'
-    implementation 'org.apache.pdfbox:pdfbox:3.0.8'
-    implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
-    implementation 'software.amazon.awssdk:s3:2.60.4'
-    implementation 'software.amazon.awssdk:url-connection-client:2.60.4'
-}
-```
+| Library | Built with |
+|---|---|
+| `com.google.code.findbugs:jsr305` | 3.0.2 |
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework:spring-tx` | 6.2.19 |
+| `org.springframework:spring-web` | 6.2.19 |
+| `org.springframework:spring-webmvc` | 6.2.19 |
+| `org.springframework.integration:spring-integration-sftp` | 6.5.10 |
+| `jakarta.servlet:jakarta.servlet-api` | 6.1.0 |
+| `jakarta.servlet.jsp:jakarta.servlet.jsp-api` | 4.0.0 |
+| `org.aspectj:aspectjweaver` | 1.9.27 |
+| `org.apache.pdfbox:pdfbox` | 3.0.8 |
+| `com.bucket4j:bucket4j_jdk17-core` | 8.23.0 |
+| `software.amazon.awssdk:s3` | 2.60.4 |
+| `software.amazon.awssdk:url-connection-client` | 2.60.4 |
 
 [//]: # 'S2_DEPS_INFO_END'
 

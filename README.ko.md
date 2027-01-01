@@ -83,7 +83,7 @@ grep -rlE 'devers2\.s2util\.(support|file|pagination|spring|model)\b|/s2-util/(j
 
 ```groovy
 dependencies {
-    implementation 'io.github.devers2.internal:s2-kit:1.4.0'
+    implementation 'io.github.devers2.internal:s2-kit:1.5.0'
 }
 ```
 
@@ -93,7 +93,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 ```
 
@@ -106,10 +106,10 @@ dependencies {
 
 | 모듈 | 유형 및 좌표 | 주요 특징 및 기능 |
 | :--- | :--- | :--- |
-| **`s2-validator`** | 라이브러리<br>`io.github.devers2:s2-validator:2.3.0` | **서버/클라이언트 크로스 플랫폼 통합 검증**<br>• Java에서 작성한 검증 규칙을 클라이언트(JavaScript `s2.validator.js`)와 완벽 동기화.<br>• 30여 종 기본 규칙(이메일, 연락처, 날짜 등) 및 한국어 조사 자동 보정(`{0|은/는}`).<br>• Fluent 체이닝 API, 조건부 검증(`when`/`and`), 중첩/컬렉션 객체 검증 지원.<br>• `S2BindValidator`를 통한 Spring MVC `BindingResult` 완벽 연동. |
-| **`s2-validator-plugin`** | Gradle 플러그인<br>`id 'io.github.devers2.validator' version '2.3.0'` | **빌드 시점 필드 유효성 검증** *(`s2-validator`의 동반 플러그인)*<br>• AST 기반 정적 코드 분석으로 빌드 시점(`compileJava`)에 대상 DTO의 필드 유효성 검사.<br>• `S2Validator.<DTO>builder().field("...")`에 지정된 필드가 실제 DTO 클래스에 존재하는지 대조 검증하여, 필드명 불일치나 리팩토링 누락을 빌드 단계에서 사전에 차단.<br>• 별도 설정 없는 Zero-Configuration 지원 (Gradle 전용). |
-| **`s2-jpa`** | 라이브러리<br>`io.github.devers2:s2-jpa:2.3.0` | **JPA 동적 JPQL 쿼리 빌더**<br>• `S2Jpql` 및 `{{=key}}` 플레이스홀더를 활용한 템플릿 기반 동적 쿼리 생성.<br>• 조건부 파라미터 및 절 바인딩(`bindClause`, `bindParameter`, `bindOrderBy`).<br>• `LikeMode`(ANYWHERE, START, END)를 통한 안전한 LIKE 검색 및 인젝션 방지. |
-| **`s2-util`** *(통합 번들)* | 라이브러리<br>`io.github.devers2:s2-util:2.3.0` | **s2-kit 과 함께 쓰지 마십시오.**<br>• 번들은 `s2-core` 클래스를 JAR 안에 담고 있어, `s2-kit`이 가져오는 `s2-core`와 같은 클래스가 클래스패스에 두 번 올라갑니다.<br>• `s2-kit`과 함께라면 위의 개별 모듈(`s2-validator`, `s2-jpa`)을 추가하십시오. |
+| **`s2-validator`** | 라이브러리<br>`io.github.devers2:s2-validator:2.4.0` | **서버/클라이언트 크로스 플랫폼 통합 검증**<br>• Java에서 작성한 검증 규칙을 클라이언트(JavaScript `s2.validator.js`)와 완벽 동기화.<br>• 30여 종 기본 규칙(이메일, 연락처, 날짜 등) 및 한국어 조사 자동 보정(`{0|은/는}`).<br>• Fluent 체이닝 API, 조건부 검증(`when`/`and`), 중첩/컬렉션 객체 검증 지원.<br>• `S2BindValidator`를 통한 Spring MVC `BindingResult` 완벽 연동. |
+| **`s2-validator-plugin`** | Gradle 플러그인<br>`id 'io.github.devers2.validator' version '2.4.0'` | **빌드 시점 필드 유효성 검증** *(`s2-validator`의 동반 플러그인)*<br>• AST 기반 정적 코드 분석으로 빌드 시점(`compileJava`)에 대상 DTO의 필드 유효성 검사.<br>• `S2Validator.<DTO>builder().field("...")`에 지정된 필드가 실제 DTO 클래스에 존재하는지 대조 검증하여, 필드명 불일치나 리팩토링 누락을 빌드 단계에서 사전에 차단.<br>• 별도 설정 없는 Zero-Configuration 지원 (Gradle 전용). |
+| **`s2-jpa`** | 라이브러리<br>`io.github.devers2:s2-jpa:2.4.0` | **JPA 동적 JPQL 쿼리 빌더**<br>• `S2Jpql` 및 `{{=key}}` 플레이스홀더를 활용한 템플릿 기반 동적 쿼리 생성.<br>• 조건부 파라미터 및 절 바인딩(`bindClause`, `bindParameter`, `bindOrderBy`).<br>• `LikeMode`(ANYWHERE, START, END)를 통한 안전한 LIKE 검색 및 인젝션 방지. |
+| **`s2-util`** *(통합 번들)* | 라이브러리<br>`io.github.devers2:s2-util:2.4.0` | **s2-kit 과 함께 쓰지 마십시오.**<br>• 번들은 `s2-core` 클래스를 JAR 안에 담고 있어, `s2-kit`이 가져오는 `s2-core`와 같은 클래스가 클래스패스에 두 번 올라갑니다.<br>• `s2-kit`과 함께라면 위의 개별 모듈(`s2-validator`, `s2-jpa`)을 추가하십시오. |
 
 **Gradle 설정 예시:**
 
@@ -118,12 +118,12 @@ dependencies {
 plugins {
     id 'java'
     // [선택] S2Validator 빌드 시점 필드 정적 검증 플러그인 (Gradle 전용, 라이브러리와 별도 선언 필요)
-    id 'io.github.devers2.validator' version '2.3.0'
+    id 'io.github.devers2.validator' version '2.4.0'
 }
 
 dependencies {
     // 기본: s2-kit (s2-core 자동 포함)
-    implementation 'io.github.devers2.internal:s2-kit:1.4.0'
+    implementation 'io.github.devers2.internal:s2-kit:1.5.0'
 
     // [선택] PDF 스탬프·쪽 번호·병합 (S2PdfUtil)
     // implementation 'org.apache.pdfbox:pdfbox:3.0.8'
@@ -132,10 +132,10 @@ dependencies {
     // implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
 
     // [선택] 서버/클라이언트 통합 검증 기능이 필요한 경우
-    implementation 'io.github.devers2:s2-validator:2.3.0'
+    implementation 'io.github.devers2:s2-validator:2.4.0'
 
     // [선택] 동적 JPQL 쿼리 작성이 필요한 경우
-    implementation 'io.github.devers2:s2-jpa:2.3.0'
+    implementation 'io.github.devers2:s2-jpa:2.4.0'
 
     // ⚠️ s2-util 통합 번들은 s2-core 를 안에 담고 있어 s2-kit 과 겹치므로 개별 모듈을 쓰십시오
 }
@@ -148,7 +148,7 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2.internal</groupId>
     <artifactId>s2-kit</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
 </dependency>
 
 
@@ -156,14 +156,14 @@ dependencies {
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-validator</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 
 <!-- [선택] s2-jpa -->
 <dependency>
     <groupId>io.github.devers2</groupId>
     <artifactId>s2-jpa</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
@@ -634,34 +634,29 @@ else if (result !== 'prompt') showHowToAllow(result);  // 'denied'·'needs-insta
 
 ---
 
-s2-kit Version: 1.4.0 (2026-12-26)
+s2-kit Version: 1.5.0 (2027-01-02)
 
 [//]: # 'S2_DEPS_INFO_START'
 
 ---
 
-**특정 기능(예: S2BindValidator)을 사용하려면 런타임에 다음 의존성을 엔드유저 프로젝트에 명시적으로 추가해야 합니다.** 이 의존성이 누락되면 런타임에 `java.lang.NoClassDefFoundError`가 발생합니다.
+**선택 기능에 필요한 라이브러리** — 해당 기능을 쓸 때만 필요하고, 없어도 나머지 기능은 그대로 동작합니다. 앱에 이미 있는 라이브러리(Spring Boot 스타터나 서블릿 컨테이너가 가져온 것 포함)는 다시 추가하지 말고 그 버전을 그대로 쓰십시오. 아래 버전은 이 라이브러리를 빌드할 때 쓴 것이며, 앱의 Spring 을 여기에 맞춰 바꾸면 앱이 기동하지 못할 수 있습니다.
 
-**[Gradle 사용자]**
-
-```groovy
-dependencies {
-    // 선택적 기능을 위한 필수 런타임 의존성
-    implementation 'com.google.code.findbugs:jsr305:3.0.2'
-    implementation 'org.springframework:spring-context:6.2.19'
-    implementation 'org.springframework:spring-tx:6.2.19'
-    implementation 'org.springframework:spring-web:6.2.19'
-    implementation 'org.springframework:spring-webmvc:6.2.19'
-    implementation 'org.springframework.integration:spring-integration-sftp:6.5.10'
-    implementation 'jakarta.servlet:jakarta.servlet-api:6.1.0'
-    implementation 'jakarta.servlet.jsp:jakarta.servlet.jsp-api:4.0.0'
-    implementation 'org.aspectj:aspectjweaver:1.9.27'
-    implementation 'org.apache.pdfbox:pdfbox:3.0.8'
-    implementation 'com.bucket4j:bucket4j_jdk17-core:8.23.0'
-    implementation 'software.amazon.awssdk:s3:2.60.4'
-    implementation 'software.amazon.awssdk:url-connection-client:2.60.4'
-}
-```
+| 라이브러리 | 빌드에 쓴 버전 |
+|---|---|
+| `com.google.code.findbugs:jsr305` | 3.0.2 |
+| `org.springframework:spring-context` | 6.2.19 |
+| `org.springframework:spring-tx` | 6.2.19 |
+| `org.springframework:spring-web` | 6.2.19 |
+| `org.springframework:spring-webmvc` | 6.2.19 |
+| `org.springframework.integration:spring-integration-sftp` | 6.5.10 |
+| `jakarta.servlet:jakarta.servlet-api` | 6.1.0 |
+| `jakarta.servlet.jsp:jakarta.servlet.jsp-api` | 4.0.0 |
+| `org.aspectj:aspectjweaver` | 1.9.27 |
+| `org.apache.pdfbox:pdfbox` | 3.0.8 |
+| `com.bucket4j:bucket4j_jdk17-core` | 8.23.0 |
+| `software.amazon.awssdk:s3` | 2.60.4 |
+| `software.amazon.awssdk:url-connection-client` | 2.60.4 |
 
 [//]: # 'S2_DEPS_INFO_END'
 
