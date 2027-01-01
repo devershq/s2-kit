@@ -160,7 +160,7 @@ public class SpringSftpConfig {
     @Value("${sftp.pool.max-concurrent-connects:4}")
     private int maxConcurrentConnects;
 
-    /* SSH 연결·인증 제한 시간 (밀리초) */
+    /* SSH 연결·인증 제한 시간 (밀리초). 연결된 뒤 응답을 기다리는 한도는 sftp.response-timeout-millis (기본 60000) */
     @Value("${sftp.timeout-millis:30000}")
     private int timeoutMillis;
 

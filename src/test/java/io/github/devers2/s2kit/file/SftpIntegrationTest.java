@@ -73,6 +73,8 @@ class SftpIntegrationTest {
     private static volatile long handshakeDelayMillis = 0;
     /** The only public key the server accepts (set by the ssh-agent tests) | 서버가 받아 주는 공개 키 (ssh-agent 시험이 정함) */
     private static volatile PublicKey acceptedPublicKey;
+    /** While set, the server never answers a delete but keeps the connection alive | 설정된 동안 서버가 연결은 둔 채 삭제에 답하지 않음 */
+    private static volatile java.util.concurrent.CountDownLatch deleteBlocked;
 
     @BeforeAll
     static void startServer() throws IOException, java.security.GeneralSecurityException {
@@ -97,7 +99,21 @@ class SftpIntegrationTest {
         });
         server.setPublickeyAuthenticator((user, key, session) -> USER.equals(user) && acceptedPublicKey != null
                 && org.apache.sshd.common.config.keys.KeyUtils.compareKeys(acceptedPublicKey, key));
-        server.setSubsystemFactories(List.of(new SftpSubsystemFactory()));
+        var sftpSubsystem = new SftpSubsystemFactory();
+        sftpSubsystem.addSftpEventListener(new org.apache.sshd.sftp.server.SftpEventListener() {
+            @Override
+            public void removing(org.apache.sshd.server.session.ServerSession session, Path path, boolean isDirectory) {
+                var blocked = deleteBlocked;
+                if (blocked != null) {
+                    try {
+                        blocked.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }
+        });
+        server.setSubsystemFactories(List.of(sftpSubsystem));
         server.setFileSystemFactory(new VirtualFileSystemFactory(root));
         server.addSessionListener(new SessionListener() {
             @Override
@@ -150,6 +166,26 @@ class SftpIntegrationTest {
 
     private static ByteArrayInputStream data(String text) {
         return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * A server that keeps the connection but stops answering fails the request in time, and the next one gets another
+     * connection | 연결은 둔 채 답하지 않는 서버: 제때 실패하고 다음 요청은 다른 연결을 씀
+     */
+    private static void assertFailsWhenTheServerStopsAnswering(FileManager files, String savePath) throws IOException {
+        files.writeFile(data("x"), savePath, "a.txt");
+        deleteBlocked = new java.util.concurrent.CountDownLatch(1);
+        try {
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                    () -> assertThrows(S2RuntimeException.class, () -> files.deleteFile(savePath, "a.txt")));
+            // The pool holds one connection, so this works only if the stuck one was dropped | 풀이 1개라 멈춘 연결을 버려야만 됨
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                    () -> files.writeFile(data("y"), savePath, "b.txt"));
+        } finally {
+            deleteBlocked.countDown();
+            deleteBlocked = null;
+        }
+        assertEquals("y", Files.readString(root.resolve(savePath.substring(1)).resolve("b.txt")));
     }
 
     /** Walks the causes: the manager wraps the JSch/MINA error | 원인을 따라감 (관리자가 JSch/MINA 오류를 감쌈) */
@@ -452,6 +488,17 @@ class SftpIntegrationTest {
 
                 sftp.deleteFile("/upload/2026", "a.txt");
                 assertFalse(Files.exists(root.resolve("upload/2026/a.txt")));
+            }
+        }
+
+        @Test
+        void failsWhenTheServerStopsAnswering() throws IOException {
+            System.setProperty("s2.sftp.responseTimeoutMs", "1000");
+            try (var sftp = new S2SftpFileManagerImpl("127.0.0.1", server.getPort(), USER, null, null, PASSWORD, 1, 0,
+                    3000, knownHosts.toString(), false)) {
+                assertFailsWhenTheServerStopsAnswering(sftp, "/stuck-jsch");
+            } finally {
+                System.clearProperty("s2.sftp.responseTimeoutMs");
             }
         }
 
@@ -802,6 +849,34 @@ class SftpIntegrationTest {
             context.register(SpringSftpConfig.class, SpringSftpFileManagerImpl.class);
             context.refresh();
             return context;
+        }
+
+        @Test
+        void failsWhenTheServerStopsAnswering() throws IOException {
+            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(),
+                    "sftp.pool.max-total", 1, "sftp.response-timeout-millis", 1000))) {
+                assertFailsWhenTheServerStopsAnswering(context.getBean(SpringSftpFileManagerImpl.class),
+                        "/stuck-spring");
+            }
+        }
+
+        @Test
+        void aSlowSourceIsNotCutByTheResponseTimeout() throws IOException {
+            try (var context = context(Map.of("sftp.known-hosts-path", knownHosts.toString(),
+                    "sftp.response-timeout-millis", 1000))) {
+                var slow = new java.io.FilterInputStream(data("slow")) {
+                    @Override
+                    public int read(byte[] b, int off, int len) throws IOException {
+                        try {
+                            Thread.sleep(2000);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return super.read(b, off, len);
+                    }
+                };
+                assertEquals(4, context.getBean(SpringSftpFileManagerImpl.class).writeFile(slow, "/slow-source", "a.txt"));
+            }
         }
 
         @Test
