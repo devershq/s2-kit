@@ -39,6 +39,7 @@ class S2UploadQueueTest {
         final AtomicInteger running = new AtomicInteger();
         final AtomicInteger peak = new AtomicInteger();
         final AtomicInteger calls = new AtomicInteger();
+        final CountDownLatch started = new CountDownLatch(1);
         volatile CountDownLatch hold = new CountDownLatch(0);
         volatile int failFirst = 0;
         volatile RuntimeException failure = new S2RuntimeException("connection reset");
@@ -64,6 +65,7 @@ class S2UploadQueueTest {
         @Override
         public long writeFile(InputStream fileData, String savePath, String saveName, boolean overwrite) {
             var call = calls.incrementAndGet();
+            started.countDown();
             peak.accumulateAndGet(running.incrementAndGet(), Math::max);
             try {
                 hold.await(30, TimeUnit.SECONDS);
@@ -234,6 +236,8 @@ class S2UploadQueueTest {
         manager.hold = new CountDownLatch(1);
         try (var queue = queue(manager).concurrency(1).build()) {
             var running = queue.submit(data("a"), dir.toString(), "k1.txt");
+            // 가상 스레드(Java 21+)는 제출한 순서대로 실행되지 않으므로, 첫 업로드가 시작된 뒤에 둘째를 넣는다
+            assertTrue(manager.started.await(10, TimeUnit.SECONDS));
             var waiting = queue.submit(data("b"), dir.toString(), "k2.txt");
             waiting.cancel(false);
             manager.hold.countDown();
