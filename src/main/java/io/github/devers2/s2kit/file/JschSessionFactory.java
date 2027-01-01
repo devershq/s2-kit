@@ -35,6 +35,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.jcraft.jsch.AgentIdentityRepository;
@@ -159,6 +161,11 @@ public class JschSessionFactory {
     private static final int DEFAULT_MAX_CONCURRENT_CONNECTS = 4;
     private final Semaphore connectPermits;
     private final int maxConcurrentConnects;
+
+    /* 지금 맺고 있는 새 연결 수. 풀은 다 맺은 뒤에야 사용 중으로 센다 */
+    private final AtomicInteger connecting = new AtomicInteger();
+    /* 연결 맺기가 끝나거나 세션이 돌아온 횟수. 위 수나 풀의 사용 중 수가 줄기 전에 올린다 — 줄어든 것을 본 쪽은 이 값이 바뀐 것도 보게 된다 */
+    private final AtomicLong moves = new AtomicLong();
 
     /* close() 이후에는 풀을 다시 만들지 않고 즉시 실패한다 */
     private volatile boolean closed = false;
@@ -422,7 +429,13 @@ public class JschSessionFactory {
 
             configureAuthentication(jsch, session);
             configureHostKeyChecking(jsch, session);
-            connectLimited(session);
+            connecting.incrementAndGet();
+            try {
+                connectLimited(session);
+            } finally {
+                moves.incrementAndGet();
+                connecting.decrementAndGet();
+            }
             return new DefaultPooledObject<>(session);
         }
 
@@ -616,8 +629,9 @@ public class JschSessionFactory {
                 // 옛 풀의 세션이 살아 있는 채로 새 풀이 또 maxTotal 개까지 열어, 서버를 더 압박하고 연결 수가 상한을 넘는다.
                 // 사용 중인 세션이 상한보다 적은데도 빌리지 못했을 때만 풀 고장으로 보고 재초기화한다 (디바운스 적용).
                 // 기다리는 동안 다른 스레드가 빌리거나 반납했으면 풀은 움직이고 있는 것이다 (시간이 다 된 직후 반납되면 사용 중인 수만으로는 고장처럼 보임).
+                // 맺고 있는 연결도 사용 중으로 센다 (서버가 느려 연결이 대기 시간보다 오래 걸려도 고장이 아님).
                 if (e instanceof NoSuchElementException && pool == sessionPool
-                        && pool.getNumActive() < pool.getMaxTotal() && poolActivity(pool) == activityBefore) {
+                        && pool.getNumActive() + connecting.get() < pool.getMaxTotal() && poolActivity(pool) == activityBefore) {
                     forceResetPool();
                 }
             }
@@ -634,13 +648,14 @@ public class JschSessionFactory {
                 lastException);
     }
 
-    /** 풀이 빌려주고 돌려받고 만든 횟수의 합 — 기다리는 동안 풀이 움직였는지 볼 때 쓴다 */
-    private static long poolActivity(GenericObjectPool<Session> pool) {
-        return pool.getBorrowedCount() + pool.getReturnedCount() + pool.getCreatedCount();
+    /** 풀이 빌려주고 돌려받고 만든 횟수와 {@link #moves} 의 합 — 기다리는 동안 풀이 움직였는지 볼 때 쓴다 */
+    private long poolActivity(GenericObjectPool<Session> pool) {
+        return pool.getBorrowedCount() + pool.getReturnedCount() + pool.getCreatedCount() + moves.get();
     }
 
     /** 세션을 빌려준 풀을 찾고 기록을 지운다. 이미 돌려받았거나 풀이 사라졌으면 null */
     private GenericObjectPool<Session> takeOwner(Session session) {
+        moves.incrementAndGet();
         var owner = owners.remove(session);
         return owner != null ? owner.get() : null;
     }

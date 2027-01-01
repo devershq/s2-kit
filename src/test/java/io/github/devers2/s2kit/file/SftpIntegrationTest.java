@@ -69,6 +69,8 @@ class SftpIntegrationTest {
     private static final AtomicInteger authentications = new AtomicInteger();
     private static final AtomicInteger peakAuthentications = new AtomicInteger();
     private static volatile long authDelayMillis = 0;
+    /** Delay before each of the server's first answer, the end of the key exchange and the login | 서버의 첫 응답·키 교환 끝·로그인마다 늦추는 시간 */
+    private static volatile long handshakeDelayMillis = 0;
     /** The only public key the server accepts (set by the ssh-agent tests) | 서버가 받아 주는 공개 키 (ssh-agent 시험이 정함) */
     private static volatile PublicKey acceptedPublicKey;
 
@@ -85,7 +87,7 @@ class SftpIntegrationTest {
             // Counts handshakes in progress; authDelayMillis makes them overlap | 진행 중인 인증 수를 셈 (지연을 주면 겹침)
             peakAuthentications.accumulateAndGet(authentications.incrementAndGet(), Math::max);
             try {
-                Thread.sleep(authDelayMillis);
+                Thread.sleep(authDelayMillis + handshakeDelayMillis);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } finally {
@@ -101,6 +103,14 @@ class SftpIntegrationTest {
             @Override
             public void sessionCreated(Session session) {
                 peakConnections.accumulateAndGet(openConnections.incrementAndGet(), Math::max);
+                delayHandshake();
+            }
+
+            @Override
+            public void sessionEvent(Session session, Event event) {
+                if (event == Event.KeyEstablished) {
+                    delayHandshake();
+                }
             }
 
             @Override
@@ -202,6 +212,14 @@ class SftpIntegrationTest {
         assertFalse(Files.exists(localDir.resolve("broken.txt")), "a failed new upload must not leave a partial file");
         assertEquals(2, files.writeFile(data("ok"), savePath, "broken.txt"), "the name must be free again");
         files.deleteFile(savePath, "broken.txt");
+    }
+
+    private static void delayHandshake() {
+        try {
+            Thread.sleep(handshakeDelayMillis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** Starts counting the peak from the connections open now | 지금 열린 연결 수부터 최댓값을 다시 셈 */
@@ -492,8 +510,12 @@ class SftpIntegrationTest {
         // 기다리다 시간이 다 된 직후 세션이 반납되면 사용 중인 수가 상한보다 적어 보여, 멀쩡한 풀을 다시 만들었다
         @Test
         void anOverloadedPoolIsNotReplaced() throws Exception {
-            var baseline = resetPeak();
+            var baseline = openConnections.get();
             var factory = factory(1, 300);
+            // 미리 연결해 둔다: 느린 CI 에서 연결이 0.3초 제한에 걸려 다시 시도하면, 서버가 앞의 것을 닫기 전이라 2개로 세어진다
+            factory.returnSession(factory.getSession());
+            awaitConnectionsAtMost(baseline + 1);
+            resetPeak();
             var executor = Executors.newFixedThreadPool(6);
             var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
             try {
@@ -517,6 +539,40 @@ class SftpIntegrationTest {
                     future.get(60, TimeUnit.SECONDS);
                 }
             } finally {
+                executor.shutdownNow();
+                factory.close();
+            }
+            assertEquals(1, peakConnections.get() - baseline, "only one connection for a pool of one");
+            awaitConnectionsAtMost(baseline);
+        }
+
+        // 서버가 느려 새 연결이 대기 시간보다 오래 걸리면, 맺는 중인 연결을 세지 않아 멀쩡한 풀을 고장으로 보고 다시 만들었다
+        @Test
+        void aSlowNewConnectionDoesNotReplaceThePool() throws Exception {
+            var baseline = resetPeak();
+            var factory = factory(1, 1000);
+            var executor = Executors.newFixedThreadPool(2);
+            handshakeDelayMillis = 400; // 응답은 저마다 1초 제한 안에 오지만, 합치면 대기 시간 1초를 넘는다
+            try {
+                var futures = new java.util.ArrayList<Future<?>>();
+                for (var i = 0; i < 2; i++) {
+                    futures.add(executor.submit(() -> {
+                        com.jcraft.jsch.Session session = null;
+                        try {
+                            session = factory.getSession();
+                            Thread.sleep(1800); // 기다리던 쪽이 다시 시도할 때까지 쥐고 있는다
+                        } catch (Exception busy) {
+                            // 과부하이므로 얻지 못하는 것은 정상
+                        } finally {
+                            factory.returnSession(session);
+                        }
+                    }));
+                }
+                for (var future : futures) {
+                    future.get(60, TimeUnit.SECONDS);
+                }
+            } finally {
+                handshakeDelayMillis = 0;
                 executor.shutdownNow();
                 factory.close();
             }

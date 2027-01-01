@@ -16,6 +16,11 @@ All notable changes to `s2-kit` (formerly `s2-support`) are recorded here. The `
 - ⚠️ `S2FileUtil.deleteQuietly` now returns `boolean`: `false` only when something could not be deleted (`true` when deleted, already absent or `null`).
   The return type changed from `void`, so code compiled against 1.4.0 or earlier must be recompiled (no source change needed).
 
+### Fixed
+
+- SFTP (`S2SftpFileManagerImpl`): when a slow server made a new connection take longer than the wait time (30 seconds by default), waiting requests
+  took a healthy connection pool for a broken one and replaced it, which could open more connections than the limit.
+
 ## [1.4.0] - 2026-12-31
 
 It is used with s2-core 2.3.0.
