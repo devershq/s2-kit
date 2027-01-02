@@ -7,8 +7,8 @@
     "판별 안 됨": ["API", "email", "PDF(문서)", "\"team\"", "100%", "ㅋ", "부산.", "東京"]
   },
   "englishWords": {
-    "받침": ["Team", "NAME", "Phone", "Admin", "Spring", "Facebook", "Slack", "TikTok", "Map", "Tab", "Music", "Layout", "Prototype", "Chat", "VPN", "App", "WEB", "KakaoTalk", "Template", "LINE", "user_name", "5kg", "(Team)"],
-    "받침 없음": ["API", "ID", "PDF", "pdf", "js", "SMS", "Project", "Server", "YouTube", "Sheet", "Date", "Kakao", "Check", "GitHub", "32bit", "Theme", "documentId", "myAPI", "30cm", "500mL", "10MB", "USER", "SDK(core)", "a"],
+    "받침": ["Team", "NAME", "Phone", "Admin", "Spring", "Facebook", "Slack", "TikTok", "Map", "Tab", "Music", "Layout", "Prototype", "Chat", "VPN", "App", "WEB", "KakaoTalk", "Template", "LINE", "user_name", "5kg", "(Team)", "ZIP", ".NET", "LDAP", "Big", "Bag", "POSTECH", "KITECH"],
+    "받침 없음": ["API", "ID", "PDF", "pdf", "js", "SMS", "Project", "Server", "YouTube", "Sheet", "Date", "Kakao", "Check", "GitHub", "32bit", "Theme", "documentId", "myAPI", "30cm", "500mL", "10MB", "USER", "SDK(core)", "a", "JAR", "WAR"],
     "ㄹ 받침": ["URL", "HTML", "SQL", "HR", "Google", "Apple", "FILE", "Title", "Email", "e-mail", "MySQL", "'Google'"]
   },
   "josa": {

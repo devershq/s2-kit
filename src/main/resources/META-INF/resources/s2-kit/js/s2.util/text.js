@@ -154,7 +154,16 @@ const ENGLISH_IRREGULARS = new Map([
   ['hub', '브'],
   ['github', '브'],
   ['bit', '트'],
-  ['theme', '마']
+  ['theme', '마'],
+  ['zip', '집'],
+  ['net', '넷'],
+  ['ldap', '댑'],
+  ['jar', '자'],
+  ['war', '워'],
+  ['big', '빅'],
+  ['bag', '백'],
+  ['postech', '텍'],
+  ['kitech', '텍']
 ]);
 
 /** 숫자 뒤에서 이름으로 읽는 단위: 그램(5kg, 그룹 1), 미터(30cm), 리터(500mL) */

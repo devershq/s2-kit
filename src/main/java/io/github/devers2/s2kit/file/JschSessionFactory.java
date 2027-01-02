@@ -74,9 +74,9 @@ public class JschSessionFactory {
      * - IDLE_EVICT_MILLIS: 사용하지 않은 유휴 세션의 최대 보관 시간 (밀리초)
      * - ABANDONED_TIMEOUT_SECONDS: 반납되지 않은(대여 상태로 방치된) 세션 강제 회수 시간 (초)
      *
-     * ABANDONED_TIMEOUT_SECONDS 는 "빌린 시점 이후 경과 시간" 기준이라(commons-pool2 가
-     * TrackedUse 를 구현하지 않는 Session 객체의 실제 활동 여부는 알 수 없음), 정상적으로 오래
-     * 걸리는 작업까지 방치로 오판할 수 있다. 전송이 이어지는 동안에는 markInUse() 로 이 시간을 다시 재게 한다. 그리고 S2SftpFileManagerImpl 쪽에 "마지막 활동
+     * ABANDONED_TIMEOUT_SECONDS 는 빌린 때나 마지막 markInUse() 호출부터 잰다. commons-pool2 는
+     * Session 이 실제로 쓰이는지 알 수 없으므로, 전송이 이어지는 동안 markInUse() 를 불러야 정상적으로
+     * 오래 걸리는 작업을 방치로 오판하지 않는다. 그리고 S2SftpFileManagerImpl 쪽에 "마지막 활동
      * (read()/count() 콜백) 이후 idle 시간" 기준의 정밀한 워치독을 별도로 두어 업/다운로드
      * 전송 구간을 우선 감시하고, 이 값은 그 워치독이 커버하지 못하는 범위(전송 전후의 다른
      * 블로킹 SFTP 호출이 멈추는 등, 극히 드문 경우)를 위한 최후의 안전망으로만 아주 길게 잡는다.
