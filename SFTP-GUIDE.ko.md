@@ -17,9 +17,9 @@
 
 | 설정 | JSch (`S2SftpFileManagerImpl`) | 기본값 | 이유 |
 |---|---|---|---|
-| 최대 연결(세션) 수 | 생성자 `sessionMaxTotal` | 64 | 상한일 뿐 연결은 필요할 때만 열고 30분 안 쓰면 닫음. 작은 파일 초당 약 200건 |
+| 최대 연결(세션) 수 | 생성자 `sessionMaxTotal` | 64 | 상한일 뿐 연결은 필요할 때만 열고 안 쓰면 닫음. 작은 파일 초당 약 200건 |
 | 미리 열어 둘 연결 수 | 생성자 `sessionMinIdle` | 8 | 기동 직후 첫 요청이 연결 맺기를 기다리지 않음 |
-| 한가할 때 남길 연결 수 | (= 최대) | 64 | |
+| 남는 연결을 닫는 시간 | JVM 옵션 `-Ds2.sftp.idleTimeoutMs` | 5분 | 미리 열어 둘 수보다 많은 연결만 닫음. 트래픽이 자주 출렁이면 늘리거나 미리 열어 둘 수를 올림 |
 | 동시 신규 연결 | 생성자 `maxConcurrentConnects` 또는 JVM 옵션 `-Ds2.sftp.maxConcurrentConnects` | 4 | 앱 2대 × 4 = 8 < `MaxStartups` 첫 값 10 → 서버가 연결을 무작위로 끊지 않음 |
 | 연결을 기다리는 시간 | 생성자 `sessionMaxWaitMillis` | 30초 | 넘으면 재시도(최대 3번) 후 실패 |
 | 연결·인증 제한 시간 | JVM 옵션 `-Ds2.sftp.connectTimeoutMs` | 15초 | 답하지 않는 서버를 오래 기다리지 않음(재시도까지 약 47초). 연결을 기다리는 시간이 더 짧으면 그 값 |

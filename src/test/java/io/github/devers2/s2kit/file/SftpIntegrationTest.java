@@ -495,6 +495,36 @@ class SftpIntegrationTest {
             }
         }
 
+        // 한 번에 3개씩만, 그것도 30분 뒤에 닫아 몰렸을 때 늘어난 연결이 한참 남았다
+        @Test
+        void spareConnectionsAreClosedDownToTheMinimum() throws Exception {
+            System.setProperty("s2.sftp.idleTimeoutMs", "200");
+            var factory = new JschSessionFactory("127.0.0.1", server.getPort(), USER, null, null, PASSWORD, 10, 2, 5000,
+                    knownHosts.toString(), false);
+            try {
+                var sessions = new java.util.ArrayList<com.jcraft.jsch.Session>();
+                for (var i = 0; i < 10; i++) {
+                    sessions.add(factory.getSession());
+                }
+                var field = JschSessionFactory.class.getDeclaredField("sessionPool");
+                field.setAccessible(true);
+                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<?>) field.get(factory);
+                Thread.sleep(300);
+                pool.evict();
+                assertEquals(10, pool.getNumActive(), "sessions in use are kept");
+
+                sessions.forEach(factory::returnSession);
+                assertEquals(10, pool.getNumIdle());
+                Thread.sleep(300);
+                pool.evict(); // 1분마다 도는 정비를 앞당긴다
+                assertEquals(2, pool.getNumIdle());
+                awaitConnectionsAtMost(2);
+            } finally {
+                factory.close();
+                System.clearProperty("s2.sftp.idleTimeoutMs");
+            }
+        }
+
         // 빈 연결을 기다리는 시간으로 연결까지 기다려, 답하지 않는 서버에서 재시도까지 그 세 배를 멈춰 있었다
         @Test
         void connectingToASilentServerDoesNotUseTheWaitForAFreeConnection() throws IOException {

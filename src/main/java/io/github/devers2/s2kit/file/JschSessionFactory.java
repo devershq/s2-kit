@@ -83,13 +83,18 @@ public class JschSessionFactory {
      */
     private static final long EVICTION_RUN_INTERVAL_MILLIS = 60_000L; // 1분
     private static final long IDLE_EVICT_MILLIS = 30L * 60_000L; // 30분
+    /*
+     * 최소 유지 수(sessionMinIdle)보다 많은 유휴 세션을 닫는 시간. SFTP 서버는 연결마다 프로세스를 띄우므로, 몰렸을 때 늘어난 연결을
+     * 오래 붙잡지 않는다. 시스템 프로퍼티로 바꿀 수 있다: -Ds2.sftp.idleTimeoutMs=600000
+     */
+    private final long excessIdleEvictMillis = Math.max(1L, Long.getLong("s2.sftp.idleTimeoutMs", 5 * 60_000L));
     private static final int ABANDONED_TIMEOUT_SECONDS = 2 * 60 * 60; // 2시간 (최후의 안전망)
 
     /*
      * ── 기본값 기준: 일반 운영 서버 ──
      *   SFTP 서버 4 vCPU / 8GB RAM / 1Gbps, 앱 서버 2대, OpenSSH 기본 설정(MaxStartups 10:30:100) 그대로.
      *   이 기준에서 서버 설정을 바꾸지 않아도 연결이 끊기거나 서버가 무리하지 않도록 잡았다.
-     *   - 최대 세션 64: 상한일 뿐이고 연결은 필요할 때만 열며 30분 쓰지 않으면 닫는다. 작은 파일이면 초당 200건 안팎을 처리한다.
+     *   - 최대 세션 64: 상한일 뿐이고 연결은 필요할 때만 열며 최소 유지 수를 넘는 것은 5분 쓰지 않으면 닫는다. 작은 파일이면 초당 200건 안팎을 처리한다.
      *     앱 2대 × 64 = 연결 128개 — sshd 메모리보다 디스크·대역폭과 계정 프로세스 한도(ulimit)가 먼저 한계가 된다.
      *   - 최소 유지 8: 배포 직후 첫 요청이 연결 맺기를 기다리지 않을 만큼만 미리 연다.
      *   - 동시 신규 연결 4: 앱 2대 × 4 = 8 < MaxStartups 첫 값 10 → 서버가 인증 전 연결을 무작위로 끊지 않는다.
@@ -101,7 +106,7 @@ public class JschSessionFactory {
      *   - 배포 직후 첫 요청이 느리다 → sessionMinIdle 을 올린다 (평소 동시 사용량 정도).
      *   - 앱 서버가 3대 이상이다 → 서버 MaxStartups 첫 값 > (앱 서버 수 × 동시 신규 연결)로 올리거나 -Ds2.sftp.maxConcurrentConnects 를 낮춘다.
      *   - SFTP 서버가 작거나(2 vCPU / 4GB) 다른 서비스와 함께 쓴다 → sessionMaxTotal 32, sessionMinIdle 4 로 낮춘다.
-     *   - 서버가 멀거나 느려 연결이 자주 시간 초과된다 → sessionMaxWaitMillis 를 늘린다 (연결 제한 시간도 이 값을 쓴다).
+     *   - 서버가 멀거나 느려 연결이 자주 시간 초과된다 → -Ds2.sftp.connectTimeoutMs 를 늘린다 (기본 15초).
      */
     /* 최대 세션 수 기본값 */
     private final int DEFAULT_SESSION_MAX_TOTAL = 64;
@@ -382,7 +387,9 @@ public class JschSessionFactory {
         pool.setTestOnReturn(true); // 반환 시 검증
         pool.setTestWhileIdle(true); // 유휴 상태일 때 검증
         pool.setDurationBetweenEvictionRuns(Duration.ofMillis(EVICTION_RUN_INTERVAL_MILLIS)); // 주기적 유휴 검사
-        pool.setMinEvictableIdleDuration(Duration.ofMillis(IDLE_EVICT_MILLIS)); // 오래된 유휴 세션 제거
+        pool.setSoftMinEvictableIdleDuration(Duration.ofMillis(excessIdleEvictMillis)); // 최소 유지 수를 넘는 유휴 세션 제거
+        pool.setMinEvictableIdleDuration(Duration.ofMillis(Math.max(IDLE_EVICT_MILLIS, excessIdleEvictMillis))); // 오래된 유휴 세션 제거
+        pool.setNumTestsPerEvictionRun(-1); // 정비 때마다 유휴 세션을 모두 본다 (기본값 3개씩이면 64개를 줄이는 데 20분이 더 걸림)
         pool.setBlockWhenExhausted(true); // 풀이 가득 찼을 때 블록킹
         pool.setTestOnCreate(true); // 객체 생성 시 검증
 

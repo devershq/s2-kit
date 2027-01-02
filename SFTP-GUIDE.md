@@ -17,9 +17,9 @@ only defaults; every one can be set under the names below (examples in section 6
 
 | Setting | JSch (`S2SftpFileManagerImpl`) | Default | Why |
 |---|---|---|---|
-| Max connections (sessions) | constructor `sessionMaxTotal` | 64 | Only a cap: connections open when needed and close after 30 idle minutes. About 200 small files per second |
+| Max connections (sessions) | constructor `sessionMaxTotal` | 64 | Only a cap: connections open when needed and close when idle. About 200 small files per second |
 | Connections opened in advance | constructor `sessionMinIdle` | 8 | The first requests after startup do not wait for handshakes |
-| Idle connections kept | (= max) | 64 | |
+| Closing of spare connections | JVM option `-Ds2.sftp.idleTimeoutMs` | 5 min | Closes only those above the number opened in advance. If traffic swings often, raise it or open more in advance |
 | Parallel new connections | constructor `maxConcurrentConnects` or JVM option `-Ds2.sftp.maxConcurrentConnects` | 4 | 2 app servers × 4 = 8 < first `MaxStartups` value 10, so the server does not drop connections at random |
 | Wait for a connection | constructor `sessionMaxWaitMillis` | 30s | Then retried (up to 3 times) and failed |
 | Connect and auth timeout | JVM option `-Ds2.sftp.connectTimeoutMs` | 15s | A server that does not answer is given up early (about 47s with retries). The wait for a connection, if that is shorter |

@@ -33,6 +33,8 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
   (`-Ds2.sftp.responseTimeoutMs`).
 - SFTP (`S2SftpFileManagerImpl`): connecting to a server that does not answer took about 93 seconds to fail, retries included. The connect and auth timeout is now separate from the wait for a free connection (still 30 seconds)
   and is 15 seconds, so it fails after about 47 seconds (`-Ds2.sftp.connectTimeoutMs`).
+- SFTP (`S2SftpFileManagerImpl`): connections opened for a burst of requests stayed for more than 30 minutes after it. Those above `sessionMinIdle` are now all closed after 5 idle minutes
+  (`-Ds2.sftp.idleTimeoutMs`).
 - `S2Util.appendJosa`, `formatMessage`: a particle written as a pair with a slash (`이/가`, `과/와`, `으로/로`) came out as the opposite form (책가, 부산로). A single particle (`으로`) was already right.
   `(이)랑`, `(으)로부터` and `(이)라고` are now also picked from a single particle, as `S2StringUtil` does on the server.
 
