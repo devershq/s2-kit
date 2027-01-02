@@ -15,6 +15,7 @@
 - `S2Util.josaDefaults.guessEnglish = true`: 영어나 `%` 로 끝나는 말 뒤의 조사도 읽는 소리를 철자로 짐작해 고른다(`API는`, `URL은`, `Google로`, `100%는`). 처음 값은 꺼짐이라 지금처럼 병기형(`API은(는)`)이다.
   한 번만 정하려면 `S2Util.appendJosa('API', '은', true)`, `S2Util.formatMessage(true, '{0|로} 로그인', 'Google')` 로 적고, 적은 값이 기본값보다 우선한다.
   짐작이라 외래어 100개 중 3개쯤 틀린다. 서버 문구는 s2-util 의 `S2StringUtil.setGuessEnglishJosa(true)` 로 따로 켠다.
+- `S2ResourceInputStream.getContentLength()`: SFTP 에서 연 파일의 크기(모르면 -1). 본문보다 먼저 `Content-Length` 로 보내면 중간에 끊긴 내려받기를 브라우저가 실패로 안다.
 
 ### 변경
 
@@ -38,6 +39,9 @@
   15초로 두어, 이제 약 47초 뒤 실패한다(`-Ds2.sftp.connectTimeoutMs`).
 - SFTP(`S2SftpFileManagerImpl`): 요청이 몰려 늘어난 연결이 한가해진 뒤에도 30분 넘게 남던 문제. 미리 열어 두는 수(`sessionMinIdle`)를 넘는 연결은 이제 5분 쓰지 않으면 모두 닫는다
   (`-Ds2.sftp.idleTimeoutMs`).
+- SFTP(`S2SftpFileManagerImpl`): 보내는 중에 연결이 끊기면 쓰다 만 새 파일이 서버에 남던 문제. 새 연결로 한 번 더 지운다.
+- SFTP(`S2SftpFileManagerImpl`): 내려받기를 1분 넘게 멈추면 끊기던 문제. 이제 5분까지 기다린다(`-Ds2.sftp.downloadIdleTimeoutMs`).
+- SFTP(`S2SftpFileManagerImpl`): 이어지고 있는 전송도 2시간이 지나면 끊기던 문제. 이제 아무것도 오가지 않은 시간만 잰다.
 - `S2Util.appendJosa`·`formatMessage`: 조사를 `이/가`·`과/와`·`으로/로` 처럼 빗금 쌍으로 적으면 받침과 반대로 고르던 문제(책가, 부산로). 하나만 적은 조사(`으로`)는 전에도 맞았다.
   `(이)랑`·`(으)로부터`·`(이)라고` 는 이제 하나만 적어도 고른다(서버의 `S2StringUtil` 과 같음).
 

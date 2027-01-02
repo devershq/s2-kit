@@ -76,7 +76,7 @@ public class JschSessionFactory {
      *
      * ABANDONED_TIMEOUT_SECONDS 는 "빌린 시점 이후 경과 시간" 기준이라(commons-pool2 가
      * TrackedUse 를 구현하지 않는 Session 객체의 실제 활동 여부는 알 수 없음), 정상적으로 오래
-     * 걸리는 작업까지 방치로 오판할 수 있다. 그래서 S2SftpFileManagerImpl 쪽에 "마지막 활동
+     * 걸리는 작업까지 방치로 오판할 수 있다. 전송이 이어지는 동안에는 markInUse() 로 이 시간을 다시 재게 한다. 그리고 S2SftpFileManagerImpl 쪽에 "마지막 활동
      * (read()/count() 콜백) 이후 idle 시간" 기준의 정밀한 워치독을 별도로 두어 업/다운로드
      * 전송 구간을 우선 감시하고, 이 값은 그 워치독이 커버하지 못하는 범위(전송 전후의 다른
      * 블로킹 SFTP 호출이 멈추는 등, 극히 드문 경우)를 위한 최후의 안전망으로만 아주 길게 잡는다.
@@ -401,6 +401,7 @@ public class JschSessionFactory {
         // - ABANDONED_TIMEOUT_SECONDS 초과한 세션만 회수 대상
         // - 장시간 홀드 중인 작업은 강제 종료되어 I/O 실패가 발생할 수 있으므로 운영 모니터링 권장
         abandonedConfig.setRemoveAbandonedOnBorrow(true);
+        abandonedConfig.setUseUsageTracking(true); // markInUse() 가 마지막 사용 시각을 고칠 수 있게 한다
         pool.setAbandonedConfig(abandonedConfig);
 
         return pool;
@@ -586,10 +587,20 @@ public class JschSessionFactory {
      * @throws Exception             재시도해도 세션을 얻지 못했을 때
      */
     public Session getSession() throws Exception {
+        return getSession(MAX_RETRY_COUNT);
+    }
+
+    /**
+     * {@link #getSession()} 과 같고, 시도하는 횟수를 정한다. 실패한 뒤의 뒷정리처럼 오래 기다릴 수 없는 작업은 1을 준다.
+     * @param maxAttempts 시도 횟수 (1 이상)
+     * @return 연결된 세션 (사용 후 {@link #returnSession(Session)}으로 반납)
+     * @throws Exception 세션을 얻지 못했을 때 ({@link #getSession()} 참고)
+     */
+    public Session getSession(int maxAttempts) throws Exception {
         int retryCount = 0;
         Exception lastException = null;
 
-        while (retryCount < MAX_RETRY_COUNT) {
+        while (retryCount < maxAttempts) {
             if (closed) {
                 throw new IllegalStateException("SFTP session factory is closed");
             }
@@ -627,19 +638,19 @@ public class JschSessionFactory {
                 if (closed) {
                     throw new IllegalStateException("SFTP session factory is closed", e);
                 }
-                if (retryCount + 1 < MAX_RETRY_COUNT) {
+                if (retryCount + 1 < maxAttempts) {
                     if (S2Util.isKorean()) {
-                        logger.warn("세션 획득 실패 (시도 {}/{}) - {} [{}]", retryCount + 1, MAX_RETRY_COUNT, e.toString(),
+                        logger.warn("세션 획득 실패 (시도 {}/{}) - {} [{}]", retryCount + 1, maxAttempts, e.toString(),
                                 getPoolStatus());
                     } else {
-                        logger.warn("Cannot get a session (attempt {}/{}) - {} [{}]", retryCount + 1, MAX_RETRY_COUNT, e.toString(),
+                        logger.warn("Cannot get a session (attempt {}/{}) - {} [{}]", retryCount + 1, maxAttempts, e.toString(),
                                 getPoolStatus());
                     }
                 } else {
                     if (S2Util.isKorean()) {
-                        logger.error("세션 획득 실패 (시도 {}/{}) [{}]", retryCount + 1, MAX_RETRY_COUNT, getPoolStatus(), e);
+                        logger.error("세션 획득 실패 (시도 {}/{}) [{}]", retryCount + 1, maxAttempts, getPoolStatus(), e);
                     } else {
-                        logger.error("Cannot get a session (attempt {}/{}) [{}]", retryCount + 1, MAX_RETRY_COUNT, getPoolStatus(), e);
+                        logger.error("Cannot get a session (attempt {}/{}) [{}]", retryCount + 1, maxAttempts, getPoolStatus(), e);
                     }
                 }
 
@@ -655,7 +666,7 @@ public class JschSessionFactory {
             }
             retryCount++;
 
-            if (retryCount < MAX_RETRY_COUNT) {
+            if (retryCount < maxAttempts) {
                 // 여러 스레드가 같은 순간에 다시 몰리지 않도록 대기 시간을 흩뜨린다 (0.5~1.5초)
                 Thread.sleep(500L + ThreadLocalRandom.current().nextLong(1000L));
             }
@@ -664,6 +675,22 @@ public class JschSessionFactory {
         throw new Exception(
                 "Retries exhausted - last error: " + (lastException != null ? lastException.getMessage() : "unknown error"),
                 lastException);
+    }
+
+    /**
+     * 빌린 세션을 아직 쓰고 있다고 알린다. 오래 걸리는 전송이 방치된 세션으로 회수되지 않게, 전송이 이어지는 동안 가끔 부른다.
+     * @param session 빌린 세션 (반납했거나 null 이면 무시)
+     */
+    public void markInUse(Session session) {
+        var owner = session != null ? owners.get(session) : null;
+        var pool = owner != null ? owner.get() : null;
+        if (pool != null) {
+            try {
+                pool.use(session);
+            } catch (RuntimeException ignored) {
+                // 그사이 반납되거나 회수된 세션
+            }
+        }
     }
 
     /** 풀이 빌려주고 돌려받고 만든 횟수와 {@link #moves} 의 합 — 기다리는 동안 풀이 움직였는지 볼 때 쓴다 */

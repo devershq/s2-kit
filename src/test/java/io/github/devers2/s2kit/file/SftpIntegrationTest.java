@@ -525,6 +525,86 @@ class SftpIntegrationTest {
             }
         }
 
+        // 끊긴 세션으로만 지우려 해서, 연결이 끊긴 업로드는 쓰다 만 파일을 늘 남겼다
+        @Test
+        void anUploadCutOffByTheConnectionLeavesNoFile() throws IOException {
+            try (var files = manager(knownHosts.toString(), false)) {
+                var cutOff = new java.io.InputStream() {
+                    private int sent;
+
+                    @Override
+                    public int read() {
+                        return 'x';
+                    }
+
+                    @Override
+                    public int read(byte[] b, int off, int len) {
+                        if (sent >= 1_000_000 && sent - len < 1_000_000) {
+                            server.getActiveSessions().forEach(session -> session.close(true));
+                        }
+                        sent += len;
+                        return sent > 4_000_000 ? -1 : len;
+                    }
+                };
+                assertThrows(S2RuntimeException.class, () -> files.writeFile(cutOff, "/cut", "a.bin", false));
+                assertTrue(Files.isDirectory(root.resolve("cut")), "the upload had started");
+                assertFalse(Files.exists(root.resolve("cut/a.bin")));
+                assertEquals(3, files.writeFile(new ByteArrayInputStream(new byte[3]), "/cut", "a.bin", false));
+            }
+        }
+
+        @Test
+        void aDownloadTellsItsSizeAndFailsWhenLeftUnread() throws Exception {
+            Files.write(Files.createDirectories(root.resolve("down")).resolve("big.bin"), new byte[20_000_000]);
+            System.setProperty("s2.sftp.downloadIdleTimeoutMs", "400");
+            try (var files = manager(knownHosts.toString(), false)) {
+                try (var in = (S2ResourceInputStream) files.readFile("/down", "big.bin")) {
+                    assertEquals(20_000_000, in.getContentLength());
+                    assertEquals(20_000_000, in.transferTo(java.io.OutputStream.nullOutputStream()));
+                }
+                try (var in = files.readFile("/down", "big.bin")) {
+                    assertEquals(1000, in.readNBytes(1000).length);
+                    Thread.sleep(1500);
+                    // 끝(-1)으로 보이면 잘린 파일이 다 받은 것이 된다
+                    assertThrows(IOException.class, () -> in.transferTo(java.io.OutputStream.nullOutputStream()));
+                }
+            } finally {
+                System.clearProperty("s2.sftp.downloadIdleTimeoutMs");
+            }
+        }
+
+        // 빌린 지 2시간이 지나면 잘 받고 있는 전송도 회수했다
+        @Test
+        void aSessionInUseIsNotReclaimed() throws Exception {
+            var factory = new JschSessionFactory("127.0.0.1", server.getPort(), USER, null, null, PASSWORD, 2, 0, 5000,
+                    knownHosts.toString(), false);
+            try {
+                var field = JschSessionFactory.class.getDeclaredField("sessionPool");
+                field.setAccessible(true);
+                @SuppressWarnings("unchecked")
+                var pool = (org.apache.commons.pool2.impl.GenericObjectPool<com.jcraft.jsch.Session>) field.get(factory);
+                var abandoned = new org.apache.commons.pool2.impl.AbandonedConfig();
+                abandoned.setRemoveAbandonedOnMaintenance(true);
+                abandoned.setRemoveAbandonedTimeout(java.time.Duration.ofSeconds(1)); // 2시간을 줄인다
+                abandoned.setUseUsageTracking(true);
+                pool.setAbandonedConfig(abandoned);
+
+                var used = factory.getSession();
+                var forgotten = factory.getSession();
+                for (var i = 0; i < 6; i++) {
+                    Thread.sleep(300);
+                    factory.markInUse(used);
+                }
+                pool.evict();
+                assertTrue(used.isConnected());
+                assertFalse(forgotten.isConnected());
+                factory.returnSession(used);
+                factory.markInUse(used); // 반납한 뒤에는 무시한다
+            } finally {
+                factory.close();
+            }
+        }
+
         // 빈 연결을 기다리는 시간으로 연결까지 기다려, 답하지 않는 서버에서 재시도까지 그 세 배를 멈춰 있었다
         @Test
         void connectingToASilentServerDoesNotUseTheWaitForAFreeConnection() throws IOException {

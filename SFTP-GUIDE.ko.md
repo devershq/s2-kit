@@ -24,6 +24,7 @@
 | 연결을 기다리는 시간 | 생성자 `sessionMaxWaitMillis` | 30초 | 넘으면 재시도(최대 3번) 후 실패 |
 | 연결·인증 제한 시간 | JVM 옵션 `-Ds2.sftp.connectTimeoutMs` | 15초 | 답하지 않는 서버를 오래 기다리지 않음(재시도까지 약 47초). 연결을 기다리는 시간이 더 짧으면 그 값 |
 | 서버 응답 대기 한도 | (시스템 프로퍼티 `s2.sftp.responseTimeoutMs`) | 30초 | 지나면 그 연결을 버리고 요청을 실패시킨다. 데이터를 보내는 동안은 60초 |
+| 멈춘 내려받기를 기다리는 시간 | JVM 옵션 `-Ds2.sftp.downloadIdleTimeoutMs` | 5분 | 사용자가 잠시 멈추거나 신호가 끊긴 동안. 그동안 연결 하나를 차지한다. 전체 시간이 아니므로 큰 파일도 받고 있으면 끊기지 않음. `S2ResourceInputStream.getContentLength()` 를 `Content-Length` 로 먼저 보내야 끊긴 것을 브라우저가 안다 |
 | 큐 동시 전송 수 | `S2UploadQueue.Builder.concurrency` | 8 | 큐가 풀의 일부만 써서 화면 요청도 연결을 얻음 |
 | 큐 대기 상한 | `maxQueued` | 1000 | 넘으면 바로 거절 (`RejectedExecutionException`) |
 | 임시 디스크 여유 | `minFreeDiskBytes` | 1GB | 임시 파일이 앱 서버 디스크를 채우지 않음 |

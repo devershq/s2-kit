@@ -148,6 +148,21 @@ public class S2ResourceInputStream extends InputStream { // AutoCloseable
         return state.isClosed();
     }
 
+    /**
+     * Total size of the data, or -1 when it is not known. {@code S2SftpFileManagerImpl.readFile} gives the size the server
+     * reported when the file was opened. Send it as {@code Content-Length} before the body: a browser can then tell a
+     * download that broke off from a complete one.
+     * <p>
+     * <b>[한국어 설명]</b>
+     * </p>
+     * 전체 크기(바이트). 모르면 -1. {@code S2SftpFileManagerImpl.readFile} 은 파일을 열 때 서버가 알려 준 크기를 준다. 본문을 보내기 전에
+     * {@code Content-Length} 로 보내면, 중간에 끊긴 내려받기를 브라우저가 다 받은 것으로 알지 않는다.
+     * @return Size in bytes, or -1 | 바이트 크기, 모르면 -1
+     */
+    public long getContentLength() {
+        return -1L;
+    }
+
     @Override
     public int read() throws IOException {
         if (isClosed()) {

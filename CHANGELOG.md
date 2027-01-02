@@ -15,6 +15,7 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
 - `S2Util.josaDefaults.guessEnglish = true`: also picks the Korean particle after a word that ends in English or `%`, guessing from the spelling how it is read (`API는`, `URL은`, `Google로`, `100%는`). It is off by default, so the dual form (`API은(는)`) stays.
   For one call write `S2Util.appendJosa('API', '은', true)` or `S2Util.formatMessage(true, '{0|로} 로그인', 'Google')`; the value passed takes precedence over the default.
   It is a guess, wrong for about 3 in 100 loanwords. Messages made on the server are switched separately with `S2StringUtil.setGuessEnglishJosa(true)` of s2-util.
+- `S2ResourceInputStream.getContentLength()`: size of a file opened over SFTP (-1 when unknown). Sent as `Content-Length` before the body, it lets the browser see a download that broke off as failed.
 
 ### Changed
 
@@ -38,6 +39,9 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
   and is 15 seconds, so it fails after about 47 seconds (`-Ds2.sftp.connectTimeoutMs`).
 - SFTP (`S2SftpFileManagerImpl`): connections opened for a burst of requests stayed for more than 30 minutes after it. Those above `sessionMinIdle` are now all closed after 5 idle minutes
   (`-Ds2.sftp.idleTimeoutMs`).
+- SFTP (`S2SftpFileManagerImpl`): when the connection was lost while a new file was being sent, the incomplete file stayed on the server. It is now deleted over a new connection.
+- SFTP (`S2SftpFileManagerImpl`): a download paused for more than a minute was cut off. It is now kept for 5 minutes (`-Ds2.sftp.downloadIdleTimeoutMs`).
+- SFTP (`S2SftpFileManagerImpl`): a transfer still in progress was cut off after 2 hours. Only time without any progress counts now.
 - `S2Util.appendJosa`, `formatMessage`: a particle written as a pair with a slash (`이/가`, `과/와`, `으로/로`) came out as the opposite form (책가, 부산로). A single particle (`으로`) was already right.
   `(이)랑`, `(으)로부터` and `(이)라고` are now also picked from a single particle, as `S2StringUtil` does on the server.
 

@@ -24,6 +24,7 @@ only defaults; every one can be set under the names below (examples in section 6
 | Wait for a connection | constructor `sessionMaxWaitMillis` | 30s | Then retried (up to 3 times) and failed |
 | Connect and auth timeout | JVM option `-Ds2.sftp.connectTimeoutMs` | 15s | A server that does not answer is given up early (about 47s with retries). The wait for a connection, if that is shorter |
 | Server response limit | (system property `s2.sftp.responseTimeoutMs`) | 30s | After this, the connection is dropped and the request fails. While data is being sent, 60s |
+| Wait for a paused download | JVM option `-Ds2.sftp.downloadIdleTimeoutMs` | 5 min | For a user who pauses or loses the signal; it holds one connection meanwhile. Not the total time, so a large file is not cut off while it is being received. Send `S2ResourceInputStream.getContentLength()` as `Content-Length` first, or the browser cannot tell that it broke off |
 | Queue parallel transfers | `S2UploadQueue.Builder.concurrency` | 8 | The queue uses part of the pool, so page requests still get connections |
 | Queue limit | `maxQueued` | 1000 | More are rejected at once (`RejectedExecutionException`) |
 | Free temp disk | `minFreeDiskBytes` | 1GB | Temp files cannot fill the app server disk |

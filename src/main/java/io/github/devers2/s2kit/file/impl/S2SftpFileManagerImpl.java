@@ -84,6 +84,13 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     private static final long TRANSFER_IDLE_CHECK_INTERVAL_MILLIS = 30_000L; // 30초마다 idle 여부 점검
 
     /*
+     * 내려받기 스트림을 호출 측이 읽지 않을 때 기다리는 한도(밀리초). 사용자가 내려받기를 잠시 멈추거나 회선이 막힌 동안에도 읽지 않으므로,
+     * 서버가 멈춘 것을 재는 TRANSFER_IDLE_MILLIS 보다 길게 둔다. 그동안 연결 하나를 차지하므로 너무 길게 두지는 않는다.
+     * 시스템 프로퍼티로 바꿀 수 있다: -Ds2.sftp.downloadIdleTimeoutMs=600000
+     */
+    private final long downloadIdleTimeoutMillis = Math.max(1L, Long.getLong("s2.sftp.downloadIdleTimeoutMs", 5 * 60_000L));
+
+    /*
      * 확인·삭제·폴더 생성처럼 짧은 요청이 서버 응답을 기다리는 한도(밀리초). 데이터를 보내는 동안은 원본이 느린 시간도 섞이므로
      * TRANSFER_IDLE_MILLIS 로 더 길게 둔다. 서버가 연결 유지 확인에는 답하면서 파일 작업만
      * 멈추면(저장 장치 고장 등) SSH 연결은 끊기지 않아, 이 한도가 없으면 요청이 끝나지 않는다.
@@ -272,7 +279,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             // 마지막 진행(count()) 이후 TRANSFER_IDLE_MILLIS 동안 진행이 없으면(정말로 멈춘 전송) 감시 타이머가 채널을
             // 강제로 끊는다. 느리더라도 계속 진행 중인 정상 업로드는 count()가 계속 호출되어 끊기지 않는다.
             monitor.touch();
-            watchdog = startResponseWatchdog(channel, monitor);
+            watchdog = startResponseWatchdog(session, channel, monitor);
 
             // 디렉토리 존재 여부 확인 및 생성 (TTL 캐시로 네트워크 호출 최소화)
             ensureRemoteDir(channel, remoteDir, monitor);
@@ -313,11 +320,13 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
                     S2KitMessages.key("s2kit.file.uploadFailed", saveName));
         } finally {
             cancel(watchdog);
-            if (createdNewFile && session != null) {
-                // 로컬 구현처럼 불완전한 파일을 남기지 않는다 (남기면 다시 올릴 때 "이미 존재" 로 거부됨)
-                removeQuietly(session, null, remoteFileFullPath);
-            }
+            // 로컬 구현처럼 불완전한 파일을 남기지 않는다 (남기면 다시 올릴 때 "이미 존재" 로 거부됨)
+            var left = createdNewFile && session != null && !removeQuietly(session, null, remoteFileFullPath);
+            var connectionLost = left && !session.isConnected();
             release(session, channel);
+            if (connectionLost) {
+                removeInNewSession(remoteFileFullPath);
+            }
         }
 
         return fileSize;
@@ -331,7 +340,9 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
      * @return 파일 내용을 담은 InputStream
      * @apiNote 반환된 InputStream 은 SFTP 세션 풀 리소스를 물고 있으므로 사용 후 반드시 close() 해야 한다
      *          (try-with-resources 권장). 호출 측이 닫지 않더라도 마지막 read() 이후
-     *          {@code TRANSFER_IDLE_MILLIS} 동안 추가 읽기가 없으면 자동으로 정리된다.
+     *          5분({@code -Ds2.sftp.downloadIdleTimeoutMs}) 동안 추가 읽기가 없으면 자동으로 정리되며, 그 뒤의 read() 는
+     *          IOException 을 던진다. 돌려주는 객체는 {@link S2ResourceInputStream} 이고
+     *          {@link S2ResourceInputStream#getContentLength()} 로 파일 크기를 준다.
      */
     public InputStream readFile(String savePath, String saveName) {
         var remoteFileFullPath = S2FileUtil.resolveRemoteWithin(savePath, saveName);
@@ -344,17 +355,18 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         try {
             // 세션/채널은 스트림을 반환하기 직전까지 열리며, 호출 측이 스트림을 닫을 때 함께 정리된다.
             // 호출 측이 스트림을 닫지 않는 누수 케이스를 대비해 AutoClosingResourceInputStream이
-            // 마지막 read() 이후 TRANSFER_IDLE_MILLIS 동안 idle 상태면 자동으로 정리한다.
+            // 마지막 read() 이후 downloadIdleTimeoutMillis 동안 idle 상태면 자동으로 정리한다.
             session = jschSessionFactory.getSession();
             channel = (ChannelSftp) session.openChannel("sftp");
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
-            watchdog = startResponseWatchdog(channel, new SizeTrackingMonitor());
+            watchdog = startResponseWatchdog(session, channel, new SizeTrackingMonitor());
 
             if (!exists(channel, remoteFileFullPath)) {
                 notFound = new S2FileNotFoundException("Remote file not found: " + remoteFileFullPath, null,
                         S2KitMessages.key("s2kit.file.notFound", saveName));
                 throw notFound;
             }
+            var size = channel.stat(literal(remoteFileFullPath)).getSize(); // 심볼릭 링크면 가리키는 파일의 크기
 
             var rawInputStream = channel.get(literal(remoteFileFullPath));
             var bufferedInputStream = S2StreamUtil.getBufferedInputStream(rawInputStream);
@@ -362,8 +374,8 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             ChannelSftp finalChannel = channel;
             Session finalSession = session;
 
-            return new AutoClosingResourceInputStream(bufferedInputStream, rawInputStream, finalChannel, finalSession,
-                    TRANSFER_IDLE_MILLIS, TRANSFER_IDLE_CHECK_INTERVAL_MILLIS, jschSessionFactory);
+            return new AutoClosingResourceInputStream(bufferedInputStream, rawInputStream, finalChannel, finalSession, size,
+                    downloadIdleTimeoutMillis, jschSessionFactory);
         } catch (Exception e) {
             // 예외 발생 시 리소스 정리
             release(session, channel);
@@ -398,7 +410,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             session = jschSessionFactory.getSession();
             channel = (ChannelSftp) session.openChannel("sftp");
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
-            watchdog = startResponseWatchdog(channel, new SizeTrackingMonitor());
+            watchdog = startResponseWatchdog(session, channel, new SizeTrackingMonitor());
 
             if (exists(channel, remoteFileFullPath)) {
                 channel.rm(literal(remoteFileFullPath));
@@ -565,7 +577,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
             channel = (ChannelSftp) session.openChannel("sftp");
             channel.connect(CHANNEL_CONNECT_TIMEOUT);
             monitor.touch();
-            watchdog = startResponseWatchdog(channel, monitor);
+            watchdog = startResponseWatchdog(session, channel, monitor);
             ensureRemoteDir(channel, S2RemotePaths.parentOf(target), monitor);
 
             if (!overwrite && exists(channel, target)) {
@@ -651,33 +663,68 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
     /**
      * 실패한 업로드가 남긴 파일을 지운다. 전송하다 실패한 채널은 열려 있어도 보낸 데이터의 응답이 밀려 있어 다음 요청이 그 응답을 자기 것으로
      * 읽으므로, 그때는 {@code channel} 에 null 을 주어 새 채널로 지운다. 실패는 기록만 한다.
+     *
+     * @return 파일이 남아 있지 않으면 true. 세션이 끊겨 있으면 아무것도 하지 않고 false
      */
-    private void removeQuietly(Session session, ChannelSftp channel, String path) {
+    private boolean removeQuietly(Session session, ChannelSftp channel, String path) {
         ChannelSftp cleanup = null;
         ScheduledFuture<?> watchdog = null;
         try {
             if (channel != null && channel.isConnected()) {
-                watchdog = startResponseWatchdog(channel, new SizeTrackingMonitor());
+                watchdog = startResponseWatchdog(session, channel, new SizeTrackingMonitor());
                 channel.rm(literal(path));
             } else if (session.isConnected()) {
                 cleanup = (ChannelSftp) session.openChannel("sftp");
                 cleanup.connect(CHANNEL_CONNECT_TIMEOUT);
-                watchdog = startResponseWatchdog(cleanup, new SizeTrackingMonitor());
+                watchdog = startResponseWatchdog(session, cleanup, new SizeTrackingMonitor());
                 cleanup.rm(literal(path));
+            } else {
+                return false;
             }
+            return true;
         } catch (Exception e) {
-            if (!(e instanceof SftpException se && se.id == ChannelSftp.SSH_FX_NO_SUCH_FILE)) {
-                if (S2Util.isKorean()) {
-                    logger.warn("실패한 업로드의 원격 파일을 지우지 못했습니다: {} ({})", path, e.getMessage());
-                } else {
-                    logger.warn("Cannot delete the remote file of a failed upload: {} ({})", path, e.getMessage());
-                }
+            if (e instanceof SftpException se && se.id == ChannelSftp.SSH_FX_NO_SUCH_FILE) {
+                return true;
             }
+            warnFileLeft(path, e);
+            return false;
         } finally {
             cancel(watchdog);
             if (cleanup != null && cleanup.isConnected()) {
                 cleanup.disconnect();
             }
+        }
+    }
+
+    /**
+     * 보내던 연결이 끊겨 그 세션으로는 지울 수 없는 파일을 새 세션으로 지운다. 서버가 아주 꺼졌으면 실패한 요청을 더 붙들 뿐이므로 한 번만
+     * 연결해 본다.
+     */
+    private void removeInNewSession(String path) {
+        Session session = null;
+        ChannelSftp channel = null;
+        try {
+            session = jschSessionFactory.getSession(1);
+            channel = (ChannelSftp) session.openChannel("sftp");
+            channel.connect(CHANNEL_CONNECT_TIMEOUT);
+            removeQuietly(session, channel, path);
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            warnFileLeft(path, e);
+        } finally {
+            if (session != null) {
+                release(session, channel);
+            }
+        }
+    }
+
+    private static void warnFileLeft(String path, Exception e) {
+        if (S2Util.isKorean()) {
+            logger.warn("실패한 업로드의 원격 파일을 지우지 못했습니다: {} ({})", path, e.getMessage());
+        } else {
+            logger.warn("Cannot delete the remote file of a failed upload: {} ({})", path, e.getMessage());
         }
     }
 
@@ -733,12 +780,16 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
      *
      * 확인·삭제처럼 진행률이 없는 명령은 시작한 때부터 잰다.
      *
+     * @param session 채널의 세션. 전송이 이어지는 동안 방치된 것으로 회수되지 않게 한다
      * @param channel 감시 대상 채널
      * @param monitor 진행 시각을 추적하는 모니터
      * @return 작업이 끝나면 반드시 cancel() 해야 하는 점검 작업
      */
-    private ScheduledFuture<?> startResponseWatchdog(ChannelSftp channel, SizeTrackingMonitor monitor) {
+    private ScheduledFuture<?> startResponseWatchdog(Session session, ChannelSftp channel, SizeTrackingMonitor monitor) {
         return scheduleCheck(() -> {
+            if (channel.isConnected()) {
+                jschSessionFactory.markInUse(session);
+            }
             if (System.currentTimeMillis() - monitor.getLastProgressAtMillis() >= (monitor.isTransferring()
                     ? Math.max(TRANSFER_IDLE_MILLIS, responseTimeoutMillis)
                     : responseTimeoutMillis)
@@ -765,26 +816,36 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         private final Session session;
         private final JschSessionFactory sessionFactory;
         private final ScheduledFuture<?> task;
-        @SuppressWarnings("unused")
-        private final long idleTimeoutMillis;
+        private final long contentLength;
         private volatile long lastActivityAtMillis;
         private final AtomicBoolean closing = new AtomicBoolean();
         /** 서버의 응답을 기다리며 읽는 중인지 — 이때 감시 타이머가 닫으면 서버가 응답하지 않는 것이다 */
         private volatile boolean reading;
 
         AutoClosingResourceInputStream(InputStream buffered, InputStream raw, ChannelSftp channel, Session session,
-                long idleTimeoutMillis, long idleCheckIntervalMillis, JschSessionFactory sessionFactory) {
+                long contentLength, long idleTimeoutMillis, JschSessionFactory sessionFactory) {
             super(buffered, raw);
             this.channel = channel;
             this.session = session;
             this.sessionFactory = sessionFactory;
-            this.idleTimeoutMillis = idleTimeoutMillis;
+            this.contentLength = contentLength;
             this.lastActivityAtMillis = System.currentTimeMillis();
             this.task = scheduleCheck(() -> {
-                if (!closing.get() && System.currentTimeMillis() - lastActivityAtMillis >= idleTimeoutMillis) {
-                    runCleanup(this::close);
+                if (closing.get()) {
+                    return;
                 }
-            }, idleCheckIntervalMillis);
+                // 읽는 중에 멈춘 것은 서버가 답하지 않는 것이고, 읽지 않는 것은 받는 쪽이 멈춘 것이다
+                if (System.currentTimeMillis() - lastActivityAtMillis >= (reading ? TRANSFER_IDLE_MILLIS : idleTimeoutMillis)) {
+                    runCleanup(this::close);
+                } else {
+                    sessionFactory.markInUse(session); // 오래 걸리는 내려받기가 방치된 것으로 회수되지 않게 한다
+                }
+            }, Math.max(1L, Math.min(TRANSFER_IDLE_CHECK_INTERVAL_MILLIS, idleTimeoutMillis / 4)));
+        }
+
+        @Override
+        public long getContentLength() {
+            return contentLength;
         }
 
         private void markActivity() {
@@ -796,6 +857,7 @@ public class S2SftpFileManagerImpl implements FileManager, AutoCloseable {
         }
 
         private <T> T tracked(Read<T> read) throws IOException {
+            markActivity(); // 오래 쉬었다 다시 읽을 때, 쉰 시간을 서버가 답하지 않은 시간으로 세지 않는다
             reading = true;
             try {
                 return read.run();
