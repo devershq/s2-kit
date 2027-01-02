@@ -22,7 +22,7 @@ only defaults; every one can be set under the names below (examples in section 6
 | Idle connections kept | (= max) | 64 | |
 | Parallel new connections | constructor `maxConcurrentConnects` or JVM option `-Ds2.sftp.maxConcurrentConnects` | 4 | 2 app servers × 4 = 8 < first `MaxStartups` value 10, so the server does not drop connections at random |
 | Wait for a connection | constructor `sessionMaxWaitMillis` | 30s | Then retried (up to 3 times) and failed |
-| Connect and auth timeout | (same as `sessionMaxWaitMillis`) | 30s | |
+| Connect and auth timeout | JVM option `-Ds2.sftp.connectTimeoutMs` | 15s | A server that does not answer is given up early (about 47s with retries). The wait for a connection, if that is shorter |
 | Server response limit | (system property `s2.sftp.responseTimeoutMs`) | 30s | After this, the connection is dropped and the request fails. While data is being sent, 60s |
 | Queue parallel transfers | `S2UploadQueue.Builder.concurrency` | 8 | The queue uses part of the pool, so page requests still get connections |
 | Queue limit | `maxQueued` | 1000 | More are rejected at once (`RejectedExecutionException`) |

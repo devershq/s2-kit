@@ -145,6 +145,14 @@ public class JschSessionFactory {
     /* 세션 풀에서 사용 가능한 세션을 기다리는 최대 시간 */
     private final Integer sessionMaxWaitMillis;
 
+    /*
+     * 새 연결을 맺는(연결·인증) 제한 시간. 빈 세션을 기다리는 시간(sessionMaxWaitMillis)과 따로 둔다 — 사람이 몰린 것은 기다리면 풀리지만
+     * 답하지 않는 서버는 기다려도 소용없고, 재시도까지 해 그 세 배를 기다리게 된다. 기본값은 15초이고 sessionMaxWaitMillis 가 더 짧으면 그 값.
+     * 시스템 프로퍼티로 바꿀 수 있다: -Ds2.sftp.connectTimeoutMs=30000
+     */
+    private static final int DEFAULT_CONNECT_TIMEOUT_MILLIS = 15_000;
+    private final int connectTimeoutMillis;
+
     private static final int MAX_RETRY_COUNT = 3;
 
     /* 서버 연결 유지 확인 간격 (밀리초) */
@@ -277,6 +285,9 @@ public class JschSessionFactory {
 
         this.sessionMaxWaitMillis = sessionMaxWaitMillis != null ? sessionMaxWaitMillis
                 : DEFAULT_SESSION_MAX_WAIT_MILLIS;
+        // 0 은 JSch 에서 제한 없음이라 쓰지 않는다
+        this.connectTimeoutMillis = Math.max(1, Integer.getInteger("s2.sftp.connectTimeoutMs",
+                Math.min(DEFAULT_CONNECT_TIMEOUT_MILLIS, this.sessionMaxWaitMillis)));
 
         // 우선순위: 생성자 인자 > 시스템 프로퍼티 > 기본값
         var connects = DEFAULT_MAX_CONCURRENT_CONNECTS;
@@ -350,7 +361,7 @@ public class JschSessionFactory {
                     + "); no turn within " + sessionMaxWaitMillis + "ms");
         }
         try {
-            session.connect(sessionMaxWaitMillis); // SFTP 연결 타임아웃
+            session.connect(connectTimeoutMillis); // SFTP 연결 타임아웃
         } finally {
             connectPermits.release();
         }

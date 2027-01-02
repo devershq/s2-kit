@@ -28,12 +28,12 @@ import io.github.devers2.s2kit.support.S2FileUtil;
 import io.github.devers2.s2kit.support.S2StreamUtil;
 
 /**
- * Remote path rules shared by the two SFTP managers (JSch and Spring). Internal: not meant to be used by applications.
+ * Remote path rules of the SFTP manager. Internal: not meant to be used by applications.
  *
  * <p>
  * <b>[한국어 설명]</b>
  * </p>
- * SFTP 구현 두 개(JSch·Spring)가 함께 쓰는 원격 경로 규칙. 두 구현이 같은 이름의 부분 파일·폴더를 쓰게 합니다. 내부용이며 애플리케이션에서 직접
+ * SFTP 구현이 쓰는 원격 경로 규칙. 내부용이며 애플리케이션에서 직접
  * 쓰지 않습니다.
  */
 public final class S2RemotePaths {

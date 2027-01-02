@@ -495,6 +495,20 @@ class SftpIntegrationTest {
             }
         }
 
+        // 빈 연결을 기다리는 시간으로 연결까지 기다려, 답하지 않는 서버에서 재시도까지 그 세 배를 멈춰 있었다
+        @Test
+        void connectingToASilentServerDoesNotUseTheWaitForAFreeConnection() throws IOException {
+            System.setProperty("s2.sftp.connectTimeoutMs", "300");
+            try (var silent = new java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"));
+                    var sftp = new S2SftpFileManagerImpl("127.0.0.1", silent.getLocalPort(), USER, null, null, PASSWORD, 1, 0,
+                            30_000, knownHosts.toString(), false)) {
+                assertTimeoutPreemptively(java.time.Duration.ofSeconds(15),
+                        () -> assertThrows(S2RuntimeException.class, () -> sftp.deleteFile("/x", "a.txt")));
+            } finally {
+                System.clearProperty("s2.sftp.connectTimeoutMs");
+            }
+        }
+
         // JSch 는 경로의 '*'·'?' 를 와일드카드로 읽어, 하나만 맞으면 다른 파일을 읽거나 지웠다
         @Test
         void wildcardCharactersInNamesAreLiteral() throws IOException {

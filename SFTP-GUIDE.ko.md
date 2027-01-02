@@ -22,7 +22,7 @@
 | 한가할 때 남길 연결 수 | (= 최대) | 64 | |
 | 동시 신규 연결 | 생성자 `maxConcurrentConnects` 또는 JVM 옵션 `-Ds2.sftp.maxConcurrentConnects` | 4 | 앱 2대 × 4 = 8 < `MaxStartups` 첫 값 10 → 서버가 연결을 무작위로 끊지 않음 |
 | 연결을 기다리는 시간 | 생성자 `sessionMaxWaitMillis` | 30초 | 넘으면 재시도(최대 3번) 후 실패 |
-| 연결·인증 제한 시간 | (`sessionMaxWaitMillis` 와 같음) | 30초 | |
+| 연결·인증 제한 시간 | JVM 옵션 `-Ds2.sftp.connectTimeoutMs` | 15초 | 답하지 않는 서버를 오래 기다리지 않음(재시도까지 약 47초). 연결을 기다리는 시간이 더 짧으면 그 값 |
 | 서버 응답 대기 한도 | (시스템 프로퍼티 `s2.sftp.responseTimeoutMs`) | 30초 | 지나면 그 연결을 버리고 요청을 실패시킨다. 데이터를 보내는 동안은 60초 |
 | 큐 동시 전송 수 | `S2UploadQueue.Builder.concurrency` | 8 | 큐가 풀의 일부만 써서 화면 요청도 연결을 얻음 |
 | 큐 대기 상한 | `maxQueued` | 1000 | 넘으면 바로 거절 (`RejectedExecutionException`) |
