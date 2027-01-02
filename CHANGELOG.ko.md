@@ -12,6 +12,9 @@
 
 - `S2TransactionalFiles.writeFile(fileManager, in, savePath, saveName)`: Spring 트랜잭션 안에서 새 파일을 저장하고, 롤백되면 지운다 — 실패한 업로드가 DB 에 기록이 없는 파일을 남기지 않는다.
   모든 `FileManager`(로컬·SFTP·S3)에 쓸 수 있다. `spring-tx` 가 필요한데, Spring 트랜잭션을 쓰는 앱에는 이미 있다(README).
+- `S2Util.josaDefaults.guessEnglish = true`: 영어나 `%` 로 끝나는 말 뒤의 조사도 읽는 소리를 철자로 짐작해 고른다(`API는`, `URL은`, `Google로`, `100%는`). 처음 값은 꺼짐이라 지금처럼 병기형(`API은(는)`)이다.
+  한 번만 정하려면 `S2Util.appendJosa('API', '은', true)`, `S2Util.formatMessage(true, '{0|로} 로그인', 'Google')` 로 적고, 적은 값이 기본값보다 우선한다.
+  짐작이라 외래어 100개 중 3개쯤 틀린다. 서버 문구는 s2-util 의 `S2StringUtil.setGuessEnglishJosa(true)` 로 따로 켠다.
 
 ### 변경
 

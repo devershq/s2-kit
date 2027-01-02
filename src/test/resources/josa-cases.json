@@ -1,10 +1,15 @@
 {
-  "설명": "조사 선택 사례. 자바(S2StringUtil.appendJosa)와 화면(S2Util.appendJosa)은 구현이 따로라, JosaCasesTest 와 s2.util.josa.test.mjs 가 이 파일을 함께 읽어 맞춰 본다. josa 의 값은 words 의 네 묶음 차례대로 붙어야 하는 형태다.",
+  "설명": "조사 선택 사례. 자바(S2StringUtil.appendJosa)와 화면(S2Util.appendJosa)은 구현이 따로라, JosaCasesTest 와 s2.util.josa.test.mjs 가 이 파일을 함께 읽어 맞춰 본다. josa 의 값은 words 의 네 묶음 차례대로 붙어야 하는 형태다. englishWords 는 영어도 고르게 했을 때의 사례로, 묶음 이름과 차례가 words 와 같다(켜지 않으면 모두 '판별 안 됨').",
   "words": {
     "받침": ["부산", "책", "값", "10", "3", "제6", " 부산 ", "\"수박\"", "‘수박’", "「처리방침」", "<수박>", "회원(선택)", "사진 [원본]", "(부산)", "API 문서함"],
     "받침 없음": ["제주", "12", "4", "5", "9", "“사과”", "'사과'", "『가이드』", "《가이드》", "전화(필수)", "주소【본점】", "［제주］", "PDF 미리보기"],
     "ㄹ 받침": ["서울", "길", "1", "17", "8", "〈한글〉", "메일(선택)", "파일{원본}"],
     "판별 안 됨": ["API", "email", "PDF(문서)", "\"team\"", "100%", "ㅋ", "부산.", "東京"]
+  },
+  "englishWords": {
+    "받침": ["Team", "NAME", "Phone", "Admin", "Spring", "Facebook", "Slack", "TikTok", "Map", "Tab", "Music", "Layout", "Prototype", "Chat", "VPN", "App", "WEB", "KakaoTalk", "Template", "LINE", "user_name", "5kg", "(Team)"],
+    "받침 없음": ["API", "ID", "PDF", "pdf", "js", "SMS", "Project", "Server", "YouTube", "Sheet", "Date", "Kakao", "Check", "GitHub", "32bit", "Theme", "documentId", "myAPI", "30cm", "500mL", "10MB", "USER", "SDK(core)", "a"],
+    "ㄹ 받침": ["URL", "HTML", "SQL", "HR", "Google", "Apple", "FILE", "Title", "Email", "e-mail", "MySQL", "'Google'"]
   },
   "josa": {
     "을/를": ["을", "를", "을", "을(를)"],

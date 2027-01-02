@@ -12,6 +12,9 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
 
 - `S2TransactionalFiles.writeFile(fileManager, in, savePath, saveName)`: stores a new file inside a Spring transaction and deletes it when the transaction rolls back, so a failed upload leaves no files that the database does not know.
   Works with every `FileManager` (local, SFTP, S3) and needs `spring-tx`, which an application with Spring transactions already has (README).
+- `S2Util.josaDefaults.guessEnglish = true`: also picks the Korean particle after a word that ends in English or `%`, guessing from the spelling how it is read (`API는`, `URL은`, `Google로`, `100%는`). It is off by default, so the dual form (`API은(는)`) stays.
+  For one call write `S2Util.appendJosa('API', '은', true)` or `S2Util.formatMessage(true, '{0|로} 로그인', 'Google')`; the value passed takes precedence over the default.
+  It is a guess, wrong for about 3 in 100 loanwords. Messages made on the server are switched separately with `S2StringUtil.setGuessEnglishJosa(true)` of s2-util.
 
 ### Changed
 

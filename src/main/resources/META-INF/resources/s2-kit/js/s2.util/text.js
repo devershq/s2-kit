@@ -139,10 +139,74 @@ const pairRule = (josa) => {
   };
 };
 
+/*
+ * 영어로 끝나는 말의 읽는 소리를 철자로 짐작하는 표. Java S2StringUtil 과 같아야 한다(사례: src/test/resources/josa-cases.json).
+ */
+
+/** 철자로 짐작하면 틀리는 흔한 낱말 → 한글로 읽은 끝 글자. 대문자(APP)도 글자 이름이 아니라 낱말로 읽는다 */
+const ENGLISH_IRREGULARS = new Map([
+  ['app', '앱'],
+  ['web', '웹'],
+  ['up', '업'],
+  ['talk', '톡'],
+  ['template', '릿'],
+  ['check', '크'],
+  ['hub', '브'],
+  ['github', '브'],
+  ['bit', '트'],
+  ['theme', '마']
+]);
+
+/** 숫자 뒤에서 이름으로 읽는 단위: 그램(5kg, 그룹 1), 미터(30cm), 리터(500mL) */
+const METRIC_UNIT = /[0-9] ?[ckmn\u00B5\u03BC]?(?:(g)|m|[lL])$/;
+
+/** 네 글자 이하 대문자라도 약어가 아니라 낱말로 읽는 철자: NAME, FILE, TYPE, USER */
+const UPPERCASE_WORD = /(?:[aeiouy][lmn]e|type|..[eo]r)$/;
+
+/**
+ * 한글로 적을 때 받침('ㄹ' 제외)이 되는 끝소리: team·phone·spring·climb, block·book·layout·prototype, tab·music·map, chat·tiktok.
+ * 끝의 t·k 앞에 모음이 둘이면 받침이 없다(sheet → 시트). 뒤돌아보기((?<!…))는 사파리 16.4 부터라 앞 글자를 직접 맞춘다.
+ */
+const ENGLISH_BATCHIM = /(?:[mn]e?|ng|mb|ck|ook|out|type|[aeiou](?:b|c|pp?)|(?:^|[^aeiou])[aeiou](?:tt?|k))$/;
+
+const isUpperEnglish = (char) => char >= 'A' && char <= 'Z';
+const isEnglish = (char) => (char >= 'a' && char <= 'z') || isUpperEnglish(char);
+
+/**
+ * 영문자로 끝나는 말을 한글로 읽은 끝 글자를 철자로 짐작한다. 받침 유무와 'ㄹ' 여부만 쓰이므로, 낱말마다의 실제 글자 대신
+ * 끝소리의 종류가 같은 글자(받침 없음 '이', 'ㄹ' '엘', 그 밖의 받침 '엔')를 돌려준다.
+ */
+const guessEnglishReading = (word) => {
+  const unit = METRIC_UNIT.exec(word);
+  if (unit) return unit[1] ? '램' : '터';
+
+  // 마지막 낱말만 본다: myAPI → API, documentId → Id, e-mail → mail
+  let start = word.length - 1;
+  const upper = isUpperEnglish(word[start]);
+  while (start > 0 && isEnglish(word[start - 1]) && isUpperEnglish(word[start - 1]) === upper) start--;
+  if (!upper && start > 0 && isUpperEnglish(word[start - 1])) start--;
+  const last = word.substring(start).toLowerCase();
+
+  const irregular = ENGLISH_IRREGULARS.get(last);
+  if (irregular) return irregular;
+
+  // 글자 이름으로 읽는 말: 두 글자 이하(ID, js), 네 글자 이하 대문자(API, HTML), 모음이 없는 말(pdf)
+  if (last.length <= 2 || (upper && last.length <= 4 && !UPPERCASE_WORD.test(last)) || !/[aeiouy]/.test(last)) {
+    if (/[lr]$/.test(last)) return '엘'; // 엘, 알
+    return /[mn]$/.test(last) ? '엔' : '이'; // 엠, 엔
+  }
+
+  if (/le?$/.test(last)) return '엘'; // email, file
+  return ENGLISH_BATCHIM.test(last) ? '엔' : '이';
+};
+
 /** 낱말 끝 글자의 정보 (조사를 고를 때 쓴다) */
-const lastCharOf = (word, trimmedWord) => {
-  const char = word.charAt(word.length - 1);
-  const charCode = word.charCodeAt(word.length - 1);
+const lastCharOf = (word, trimmedWord, guessEnglish) => {
+  let char = word.charAt(word.length - 1);
+  // 끝소리가 같은 한글로 바꿔, 받침과 'ㄹ' 예외를 한글과 똑같이 판별한다
+  if (guessEnglish && isEnglish(char)) char = guessEnglishReading(word);
+  else if (guessEnglish && char === '%') char = '트'; // 퍼센트로 읽든 프로로 읽든 받침이 없다
+  const charCode = char.charCodeAt(0);
   return {
     char,
     charCode,
@@ -154,6 +218,16 @@ const lastCharOf = (word, trimmedWord) => {
 
 export const textPart = {
   _JOSA_RULES: JOSA_RULES,
+
+  /**
+   * 조사 선택의 사이트 전체 기본값. 시작할 때 한 번 바꾼다. 호출에 적은 값이 우선한다.
+   * guessEnglish: 영어나 % 로 끝나는 말 뒤의 조사도 읽는 소리를 철자로 짐작해 고를지(기본 false → 병기형 'API은(는)').
+   * 짐작이라 외래어 100개 중 3개쯤 틀린다. 서버 문구는 따로 켠다: Java S2StringUtil.setGuessEnglishJosa(true).
+   *
+   * @example
+   * S2Util.josaDefaults.guessEnglish = true; // 'API는', 'URL은', 'Google로', '100%는'
+   */
+  josaDefaults: { guessEnglish: false },
 
   /**
    * 조사 결합을 위해 기준이 되는 마지막 음절/문자를 추출한다.
@@ -183,9 +257,10 @@ export const textPart = {
    * 4. 일반 단어인 경우: 마지막 글자 기준
    *
    * @param {string} text 확인할 문자열
+   * @param {boolean} [guessEnglish = false] 영어·% 를 읽는 소리가 같은 한글로 바꿀지
    * @returns {object|null} { char, charCode, isKorean, isNumber, trimmedWord }
    */
-  _resolveTargetChar(text) {
+  _resolveTargetChar(text, guessEnglish = false) {
     if (!text || typeof text !== 'string' || !text.trim()) return null;
     const trimmed = text.trim();
     const lastCh = trimmed.charAt(trimmed.length - 1);
@@ -264,11 +339,11 @@ export const textPart = {
       // 인용부호: 부호 안쪽의 마지막 글자 우선 (안이 비었으면 앞말 검사)
       // 괄호부호: 괄호 앞의 본말 우선 (앞말 없을 때만 안쪽 글자 검사)
       const word = isQuote ? inside || before : before || inside;
-      if (word) return lastCharOf(word, trimmed);
+      if (word) return lastCharOf(word, trimmed, guessEnglish);
     }
 
     // 일반 단어
-    return lastCharOf(trimmed, trimmed);
+    return lastCharOf(trimmed, trimmed, guessEnglish);
   },
 
   hasBatchim(text) {
@@ -285,9 +360,10 @@ export const textPart = {
    *
    * @param {string} word 대상 단어
    * @param {string} josa 적용할 조사. 하나만 적어도 되고('이'), 쌍으로 적어도 된다('이/가')
+   * @param {boolean} [guessEnglish = josaDefaults.guessEnglish] 영어·% 뒤의 조사도 고를지. false 면 병기형('API은(는)')
    * @returns {string} 조사가 결합된 문자열
    */
-  appendJosa(word, josa) {
+  appendJosa(word, josa, guessEnglish = S2Util.josaDefaults.guessEnglish) {
     if (
       !word ||
       typeof word !== 'string' ||
@@ -299,7 +375,7 @@ export const textPart = {
       return word;
     }
 
-    const target = S2Util._resolveTargetChar(word);
+    const target = S2Util._resolveTargetChar(word, guessEnglish);
     const trimmed = target ? target.trimmedWord : word.trim();
     const rule = JOSA_RULES[josa] ?? pairRule(josa);
 
@@ -335,11 +411,18 @@ export const textPart = {
    * 메시지 템플릿의 인덱스({0}) 및 조사 자동 완성 구문({0|이}, {0|을}, {0|은}, {0|로} 등)을 분석하여 값을 치환한다.
    * Java S2StringUtil.formatMessage()의 JavaScript 포팅.
    *
+   * 이 호출만 영어 뒤의 조사를 고를지 정하려면 true·false 를 맨 앞에 적는다: formatMessage(true, '{0|로} 로그인', 'Google').
+   *
    * @param {string} template 템플릿 문자열
    * @param {...*} args 치환할 인자들
    * @returns {string} 치환된 문자열
    */
   formatMessage(template, ...args) {
+    let guessEnglish; // undefined 면 appendJosa 가 기본값을 쓴다
+    if (typeof template === 'boolean') {
+      guessEnglish = template;
+      template = args.shift();
+    }
     if (!template || typeof template !== 'string' || args.length === 0) {
       return template;
     }
@@ -348,7 +431,7 @@ export const textPart = {
       if (index >= args.length) return match;
       const value = args[index] == null ? '' : String(args[index]);
       if (josaPattern && josaPattern.trim()) {
-        return S2Util.appendJosa(value, josaPattern.trim());
+        return S2Util.appendJosa(value, josaPattern.trim(), guessEnglish);
       }
       return value;
     });

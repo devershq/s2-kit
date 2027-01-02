@@ -46,6 +46,24 @@ class JosaCasesTest {
         assertEquals(4, group);
     }
 
+    /** 영어도 고르게 했을 때. 읽는 소리를 짐작하는 규칙도 자바와 화면에 따로 있다 */
+    @Test
+    void javaChoosesTheParticlesAfterEnglishInTheSharedCases() throws IOException {
+        Map<String, List<String>> josa = cases("josa");
+        int group = 0;
+        for (List<String> words : JosaCasesTest.<List<String>>cases("englishWords").values()) {
+            for (String word : words) {
+                for (var each : josa.entrySet()) {
+                    for (String form : each.getKey().split("/")) {
+                        assertEquals(word + each.getValue().get(group), S2StringUtil.appendJosa(word, form, true), word + " + " + form);
+                    }
+                }
+            }
+            group++;
+        }
+        assertEquals(3, group);
+    }
+
     /** 자바의 조사 표에 조사를 더하면 이 시험이 실패해, 사례와 화면의 표에도 더하게 한다 */
     @Test
     void everyParticleOfTheJavaTableIsInTheSharedCases() throws Exception {
