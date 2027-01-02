@@ -59,7 +59,8 @@ jobs:
           # Propagate the Gradle exit code through the pipe so tail's success does not hide build failures. | 파이프를 거쳐도 Gradle 종료코드를 전달하여 tail 의 성공이 빌드 실패를 가리지 않도록 함
           set -o pipefail
           # Keep the full output in build.log; the log view shows the last 150 lines | 전체 출력은 build.log 에 두고 로그 화면에는 마지막 150줄만 표시
-          ./gradlew build --stacktrace $TEST_JAVA_ARGS 2>&1 | tee build.log | tail -150
+          # The restored cache keeps a SNAPSHOT of s2-util for a day, so always check for a newer one | 복원한 캐시가 s2-util 스냅샷을 하루 동안 붙잡으므로 새 것이 있는지 늘 확인
+          ./gradlew build --stacktrace --refresh-dependencies $TEST_JAVA_ARGS 2>&1 | tee build.log | tail -150
       # 21 이 아닌 작업의 시험이 실제로 그 JDK 에서 돌았는지 확인한다 (build.gradle.kts 의 s2.testJavaVersion 이 남기는 줄)
       - name: Verify the test JDK
         if: matrix.java != '21'
