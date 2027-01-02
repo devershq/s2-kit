@@ -455,6 +455,29 @@ providers.gradleProperty("s2.testJavaVersion").orNull?.let { testJavaVersion ->
 }
 
 // ========================================================================
+// ⭐ [배포 JS 의 주석 비우기] 배포되는 JS 는 절반이 주석이라, jar 에 넣을 때 줄 전체가 주석인 곳을 빈 줄로 바꾼다(첫 주석인 저작권은 남김).
+//   - 코드와 줄 번호는 그대로라, 브라우저 오류에 나오는 줄 번호가 원본(저장소·sources.jar)과 같다.
+// ========================================================================
+tasks.processResources {
+    doLast {
+        // 문자열·템플릿·정규식은 통째로 건너뛰므로 그 안의 주석처럼 생긴 글자는 건드리지 않는다
+        val token = Regex(
+            """(?m)(^[ \t]*+(?:/\*[\s\S]*?\*/|//.*)[ \t]*$)|//.*|/\*[\s\S]*?\*/|`(?:\\[\s\S]|[^`\\])*+`""" +
+                """|"(?:\\.|[^"\\\n])*+"|'(?:\\.|[^'\\\n])*+'""" +
+                """|(?<=[(,=:\[!&|?{};+*%~^<>-]\s{0,99}|return\s)/(?:\\.|\[(?:\\.|[^\]\\\n])*+]|[^/\\\n\[])++/"""
+        )
+        val licenseLine = " * For more information, please see the LICENSE file in the root directory."
+        val sourceLine = " * Comments are blanked out in this copy. Documented source with the same line numbers: https://github.com/devershq/s2-kit"
+        destinationDir.walk().filter { it.extension == "js" && it.parentFile.name != "vendor" }.forEach { file ->
+            file.writeText(token.replace(file.readText()) { match ->
+                val commentOnly = match.groups[1] != null && match.range.first > 0
+                if (commentOnly) "\n".repeat(match.value.count { it == '\n' }) else match.value
+            }.replaceFirst(licenseLine, sourceLine))
+        }
+    }
+}
+
+// ========================================================================
 // ⭐ [JS 시험] 배포되는 JS(src/main/resources 아래)를 node 내장 시험 실행기(node --test)로 확인한다.
 //   - 시험: src/test/js/*.test.mjs (의존성 없음). 날짜 시험이 시간대를 타므로 TZ=Asia/Seoul 로 실행한다.
 //   - node 18 이상이 없으면 경고만 하고 건너뛴다. 단, CI(환경 변수 CI=true)에서는 실패시켜 시험이 조용히 빠지지 않게 한다.
@@ -463,15 +486,23 @@ val jsTest by tasks.registering {
     group = "verification"
     description = "Runs the JavaScript tests in src/test/js with node --test."
     val testDir = layout.projectDirectory.dir("src/test/js")
-    val jsDir = layout.projectDirectory.dir("src/main/resources") // 배포되는 JS 전체 (es2020 시험이 모두 검사)
+    val jsDir = tasks.processResources.map { it.destinationDir } // 배포되는 JS 전체 (es2020 시험이 모두 검사)
+    val josaCases = layout.projectDirectory.file("src/test/resources/josa-cases.json") // 자바 시험과 함께 쓰는 사례
+    val workDir = layout.buildDirectory.dir("js-test/src")
     val stamp = layout.buildDirectory.file("js-test/passed")
     val ci = providers.environmentVariable("CI").map { it.equals("true", ignoreCase = true) }.orElse(false)
     inputs.dir(testDir)
     inputs.dir(jsDir)
-    inputs.file(layout.projectDirectory.file("src/test/resources/josa-cases.json")) // 자바 시험과 함께 쓰는 사례
+    inputs.file(josaCases)
     outputs.file(stamp)
     doLast {
-        val tests = testDir.asFile.listFiles()?.filter { it.name.endsWith(".test.mjs") }?.sortedBy { it.name }.orEmpty()
+        // jar 에 들어갈 파일(주석을 비운 것)로 시험하도록, 시험의 상대 경로(../../main/resources)가 맞는 폴더에 모은다
+        val work = workDir.get().asFile
+        work.deleteRecursively()
+        testDir.asFile.copyRecursively(work.resolve("test/js"))
+        josaCases.asFile.copyTo(work.resolve("test/resources/josa-cases.json"))
+        jsDir.get().copyRecursively(work.resolve("main/resources"))
+        val tests = work.resolve("test/js").listFiles()?.filter { it.name.endsWith(".test.mjs") }?.sortedBy { it.name }.orEmpty()
         if (tests.isEmpty()) {
             return@doLast
         }
@@ -491,7 +522,7 @@ val jsTest by tasks.registering {
             return@doLast
         }
         val builder = ProcessBuilder(listOf("node", "--test") + tests.map { it.absolutePath })
-            .directory(testDir.asFile)
+            .directory(work.resolve("test/js"))
             .redirectErrorStream(true)
         builder.environment()["TZ"] = "Asia/Seoul"
         val process = builder.start()

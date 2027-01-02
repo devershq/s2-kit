@@ -17,6 +17,7 @@ It is used with s2-core 2.4.0. If your application uses s2-core directly, also r
 
 - ⚠️ `S2FileUtil.deleteQuietly` now returns `boolean`: `false` only when something could not be deleted (`true` when deleted, already absent or `null`).
   The return type changed from `void`, so code compiled against 1.4.0 or earlier must be recompiled (no source change needed).
+- The comments in the JS files inside the jar are blanked out (the 8 files loaded with `s2.util.js`: gzip 71 KB → 35 KB). Addresses, behavior and line numbers stay the same; the documented source is in the repository and in `-sources.jar`.
 
 ### Removed
 
